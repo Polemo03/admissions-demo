@@ -1,0 +1,24 @@
+﻿@page
+@{
+    Layout = "_Layout";
+    ViewData["Title"] = "報名首頁";
+}
+
+<h1>報名首頁</h1>
+<p class="page-intro">請先閱讀報名須知，再開始填寫報名資料。</p>
+
+<section class="panel" aria-labelledby="instructions-title">
+    <h2 id="instructions-title">報名須知</h2>
+    <ol class="instructions">
+        <li>開始報名前，請先閱讀並同意個人資料蒐集、處理及利用告知事項。</li>
+        <li>報名資料須於填寫完成、確認並成功送出後，才會正式建立。</li>
+        <li>本系統為展示用途，不設報名日期限制，請使用虛構資料。</li>
+    </ol>
+</section>
+
+<section class="panel" aria-labelledby="apply-title">
+    <h2 id="apply-title">填寫報名資料</h2>
+    <p>報名流程：閱讀個資告知 → 填寫資料 → 確認送出。</p>
+    <p class="availability-note">目前可預覽基本資料、聯絡資料與緊急聯絡人表單，尚未開放報名送出及查詢。</p>
+    <div class="apply-action"><a class="button button-primary" href="/Agree">開始報名</a></div>
+</section>

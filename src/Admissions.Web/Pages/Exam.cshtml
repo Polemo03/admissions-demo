@@ -1,0 +1,121 @@
+﻿@page
+@{
+    Layout = "_Layout";
+    ViewData["Title"] = "填寫報名資料";
+}
+
+<h1>填寫報名資料</h1>
+<p class="page-intro">本頁僅供填寫預覽，不會儲存或送出報名資料。請使用虛構資料。</p>
+<p class="form-note"><span class="required-mark" aria-hidden="true">*</span> 為必填欄位。目前先提供基本資料、聯絡資料與緊急聯絡人。</p>
+
+<form id="application-form" class="application-form" autocomplete="off">
+    <div id="validation-summary" class="validation-summary" role="alert" tabindex="-1" hidden>
+        <h2>請修正以下欄位</h2>
+        <ul id="validation-errors"></ul>
+    </div>
+    <fieldset>
+        <legend>基本資料</legend>
+        <div class="form-grid">
+            <div class="field">
+                <label for="applicant-name">姓名 <span class="required-mark" aria-hidden="true">*</span></label>
+                <input id="applicant-name" type="text" maxlength="50" required data-label="姓名" />
+                <span id="applicant-name-error" class="field-error" hidden></span>
+            </div>
+            <div class="field">
+                <label for="identifier">證件號碼 <span class="required-mark" aria-hidden="true">*</span></label>
+                <input id="identifier" type="text" maxlength="50" required data-label="證件號碼" aria-describedby="identifier-hint" placeholder="例如 DEMO0001" />
+                <small id="identifier-hint" class="field-hint">請使用示範號碼，勿輸入真實證件號碼。</small>
+                <span id="identifier-error" class="field-error" hidden></span>
+            </div>
+            <div class="field">
+                <label for="sex">性別 <span class="required-mark" aria-hidden="true">*</span></label>
+                <select id="sex" required data-label="性別"><option value="">請選擇</option><option value="male">男</option><option value="female">女</option></select>
+                <span id="sex-error" class="field-error" hidden></span>
+            </div>
+            <div class="field">
+                <label for="birth-date">出生日期 <span class="required-mark" aria-hidden="true">*</span></label>
+                <input id="birth-date" type="date" required data-label="出生日期" aria-describedby="birth-date-hint" />
+                <small id="birth-date-hint" class="field-hint">請使用西元日期。</small>
+                <span id="birth-date-error" class="field-error" hidden></span>
+            </div>
+        </div>
+    </fieldset>
+    <fieldset>
+        <legend>聯絡資料</legend>
+        <div class="form-grid">
+            <div class="field">
+                <label for="telephone">聯絡電話（市話）</label>
+                <input id="telephone" type="tel" maxlength="30" data-label="聯絡電話" data-phone="true" />
+                <span id="telephone-error" class="field-error" hidden></span>
+            </div>
+            <div class="field">
+                <label for="mobile">行動電話 <span class="required-mark" aria-hidden="true">*</span></label>
+                <input id="mobile" type="tel" maxlength="30" required data-label="行動電話" data-phone="true" />
+                <span id="mobile-error" class="field-error" hidden></span>
+            </div>
+            <div class="field field-full">
+                <label for="email">電子郵件 <span class="required-mark" aria-hidden="true">*</span></label>
+                <input id="email" type="email" maxlength="100" required data-label="電子郵件" aria-describedby="email-hint" placeholder="例如 demo@example.com" />
+                <small id="email-hint" class="field-hint">使用 example.com 示範信箱即可，本頁不會寄信。</small>
+                <span id="email-error" class="field-error" hidden></span>
+            </div>
+            <div class="field">
+                <label for="city">縣市 <span class="required-mark" aria-hidden="true">*</span></label>
+                <select id="city" required data-label="縣市" aria-describedby="city-hint" disabled><option value="">資料載入中…</option></select>
+                <small id="city-hint" class="field-hint" aria-live="polite">正在載入縣市資料。</small>
+                <span id="city-error" class="field-error" hidden></span>
+            </div>
+            <div class="field">
+                <label for="district">鄉鎮市區 <span class="required-mark" aria-hidden="true">*</span></label>
+                <select id="district" required data-label="鄉鎮市區" disabled><option value="">請先選擇縣市</option></select>
+                <span id="district-error" class="field-error" hidden></span>
+            </div>
+            <div class="field">
+                <label for="postal-code">郵遞區號</label>
+                <input id="postal-code" type="text" readonly data-label="郵遞區號" aria-describedby="postal-code-hint" placeholder="選定行政區後帶入" />
+                <small id="postal-code-hint" class="field-hint">由縣市與鄉鎮市區自動帶入三碼郵遞區號。</small>
+                <span id="postal-code-error" class="field-error" hidden></span>
+            </div>
+            <div class="field field-full">
+                <label for="address">詳細地址 <span class="required-mark" aria-hidden="true">*</span></label>
+                <input id="address" type="text" maxlength="200" required data-label="詳細地址" aria-describedby="address-hint" />
+                <small id="address-hint" class="field-hint">接續填寫路、街、門牌與樓層等資料。</small>
+                <span id="address-error" class="field-error" hidden></span>
+            </div>
+        </div>
+    </fieldset>
+    <fieldset>
+        <legend>緊急聯絡人</legend>
+        <div class="form-grid">
+            <div class="field">
+                <label for="emergency-name">聯絡人姓名 <span class="required-mark" aria-hidden="true">*</span></label>
+                <input id="emergency-name" type="text" maxlength="50" required data-label="聯絡人姓名" />
+                <span id="emergency-name-error" class="field-error" hidden></span>
+            </div>
+            <div class="field">
+                <label for="emergency-relation">與申請人關係 <span class="required-mark" aria-hidden="true">*</span></label>
+                <select id="emergency-relation" required data-label="與申請人關係"><option value="">請選擇</option><option>父親</option><option>母親</option><option>配偶</option><option>兄弟姊妹</option><option>其他</option></select>
+                <span id="emergency-relation-error" class="field-error" hidden></span>
+            </div>
+            <div class="field">
+                <label for="emergency-telephone">聯絡人市話 <span class="required-mark" aria-hidden="true">*</span></label>
+                <input id="emergency-telephone" type="tel" maxlength="30" required data-label="聯絡人市話" data-phone="true" />
+                <span id="emergency-telephone-error" class="field-error" hidden></span>
+            </div>
+            <div class="field">
+                <label for="emergency-mobile">聯絡人手機 <span class="required-mark" aria-hidden="true">*</span></label>
+                <input id="emergency-mobile" type="tel" maxlength="30" required data-label="聯絡人手機" data-phone="true" />
+                <span id="emergency-mobile-error" class="field-error" hidden></span>
+            </div>
+        </div>
+    </fieldset>
+    <div class="form-actions">
+        <a class="button button-secondary" href="/Agree">返回個資告知</a>
+        <button id="check-fields" class="button button-primary" type="submit" disabled>檢查資料</button>
+    </div>
+    <p id="form-status" class="form-status" role="status" tabindex="-1" hidden></p>
+    <noscript><p class="form-note">請啟用 JavaScript 以檢查欄位。本頁不會儲存或送出資料。</p></noscript>
+</form>
+@section Scripts {
+    <script src="/js/exam.js" defer></script>
+}
