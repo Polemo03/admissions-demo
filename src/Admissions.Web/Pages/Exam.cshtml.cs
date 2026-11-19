@@ -6,7 +6,7 @@ using Npgsql;
 
 namespace Admissions.Web.Pages;
 
-[RequestSizeLimit(21 * 1024 * 1024)]
+[RequestSizeLimit(51 * 1024 * 1024)]
 [RequestFormLimits(MultipartBodyLengthLimit = 10 * 1024 * 1024 + 65536, ValueLengthLimit = 262144, ValueCountLimit = 128)]
 public class ExamModel(IConfiguration config, IWebHostEnvironment environment, NpgsqlDataSource database, ILogger<ExamModel> logger) : PageModel
 {
@@ -25,10 +25,9 @@ public class ExamModel(IConfiguration config, IWebHostEnvironment environment, N
         if (!ConsentFlow.IsValid(HttpContext.Session, form["flow"], Semester))
             return new JsonResult(new { message = "同意狀態已失效，請重新閱讀個資告知後填寫。" }) { StatusCode = 403 };
         if (form.Any(pair => pair.Value.Count != 1)) return BadRequest();
-        if (form.Files.Any(file => file.Name is not ("id-front" or "id-back"))) return BadRequest();
-        var imageErrors = await IdentityImageValidator.ValidateAsync(form.Files, cancellationToken);
-        if (imageErrors.Count > 0)
-            return new JsonResult(new { errors = imageErrors, message = "請修正證件圖片後重新檢查。" }) { StatusCode = 422 };
+        var attachmentErrors = await AttachmentValidator.ValidateAsync(form, cancellationToken);
+        if (attachmentErrors.Count > 0)
+            return new JsonResult(new { errors = attachmentErrors, message = "請修正附件後重新檢查。" }) { StatusCode = 422 };
         try
         {
             var departments = new HashSet<string>();
@@ -48,7 +47,7 @@ public class ExamModel(IConfiguration config, IWebHostEnvironment environment, N
             var data = form.ToDictionary(pair => pair.Key, pair => pair.Value.ToString());
             var today = DateOnly.FromDateTime(TimeZoneInfo.ConvertTimeBySystemTimeZoneId(DateTimeOffset.UtcNow, "Asia/Taipei").DateTime);
             var errors = RegistrationValidator.Validate(data, departments, addresses, today);
-            return new JsonResult(new { errors, message = errors.Count == 0 ? "後端文字欄位與證件正反面圖片檢查通過；其餘附件與簽名尚未送至後端驗證，報名資料未儲存。" : "請修正後端檢查發現的欄位。" }) { StatusCode = errors.Count == 0 ? 200 : 422 };
+            return new JsonResult(new { errors, message = errors.Count == 0 ? "後端文字欄位與附件檢查通過；成績單尚未合併、簽名尚未送至後端驗證，報名資料未儲存。" : "請修正後端檢查發現的欄位。" }) { StatusCode = errors.Count == 0 ? 200 : 422 };
         }
         catch (NpgsqlException ex)
         {

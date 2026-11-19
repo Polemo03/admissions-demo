@@ -4,6 +4,8 @@ using System.Net;
 using System.Text.Json;
 using System.Text.RegularExpressions;
 using SkiaSharp;
+using UglyToad.PdfPig.Content;
+using UglyToad.PdfPig.Writer;
 
 void Check(bool condition, string message) { if (!condition) throw new Exception(message); }
 var data = new Dictionary<string,string> {
@@ -66,6 +68,46 @@ Check((await Images(File("id-front", png, IdentityImageValidator.MaxFileBytes + 
 Check((await Images(File("id-front", png, IdentityImageValidator.MaxFileBytes), File("id-back", png))).Count == 0, "10 MB 邊界被誤拒。");
 Console.WriteLine("證件圖片測試通過：PNG/JPEG、缺件、同欄位多檔、空檔、非圖片內容、檔案資料不完整、尺寸與大小限制。");
 
+byte[] Pdf(int pages)
+{
+    var builder = new PdfDocumentBuilder();
+    for (var i = 0; i < pages; i++) builder.AddPage(PageSize.A4);
+    return builder.Build();
+}
+var pdf = Pdf(2);
+async Task<Dictionary<string, string>> Attachments(Dictionary<string, string> values, params IFormFile[] documents)
+{
+    var files = new FormFileCollection { File("id-front", png), File("id-back", jpeg) };
+    foreach (var file in documents) files.Add(file);
+    return await AttachmentValidator.ValidateAsync(new FormCollection(values.ToDictionary(pair => pair.Key, pair => new Microsoft.Extensions.Primitives.StringValues(pair.Value)), files), CancellationToken.None);
+}
+var textResume = new Dictionary<string, string>(data) { ["resume-mode"] = "text", ["resume-1"] = "Demo strengths", ["resume-2"] = "Demo skills" };
+Check((await Attachments(data, File("transcript", pdf), File("transcript", png), File("resume-file", pdf))).Count == 0, "混合 PDF/圖片與檔案自傳未通過。");
+Check((await Attachments(textResume, File("transcript", jpeg))).Count == 0, "文字自傳不應要求自傳檔案。");
+Check((await Attachments(data, File("transcript", png))).ContainsKey("resume-file"), "檔案自傳缺件未拒絕。");
+Check((await Attachments(textResume)).ContainsKey("transcript"), "缺少成績單未拒絕。");
+Check((await Attachments(textResume, Enumerable.Range(0, 11).Select(_ => File("transcript", png)).ToArray())).ContainsKey("transcript"), "超過 10 份成績單未拒絕。");
+var badSecond = await Attachments(textResume, File("transcript", pdf), File("transcript", "%PDF-1.4 broken"u8.ToArray()));
+Check(badSecond.TryGetValue("transcript", out var secondError) && secondError.StartsWith("第 2 份"), "未指出損壞的第二份成績單。");
+foreach (var invalid in new[] { Array.Empty<byte>(), "not a PDF or image"u8.ToArray(), Pdf(51), Picture(SKEncodedImageFormat.Png, 6001, 1), Picture(SKEncodedImageFormat.Webp) })
+    Check((await Attachments(textResume, File("transcript", invalid))).ContainsKey("transcript"), "空檔、非支援內容、PDF 頁數或圖片尺寸限制未生效。");
+Check((await Attachments(textResume, File("transcript", Picture(SKEncodedImageFormat.Png, 1601, 1)))).Count == 0, "一般附件錯用證件 1600 像素上限。");
+Check((await Attachments(data, File("transcript", png), File("resume-file", png), File("resume-file", pdf))).ContainsKey("resume-file"), "單檔欄位夾帶多檔未拒絕。");
+Check((await Attachments(textResume, File("transcript", png), File("resume-file", pdf))).ContainsKey("resume-file"), "文字自傳模式夾帶舊自傳檔案未拒絕。");
+Check((await Attachments(textResume, File("transcript", png), File("financial", png))).ContainsKey("financial"), "本國籍國內學歷夾帶不需的附件未拒絕。");
+Check((await Attachments(textResume, File("transcript", png), File("unknown", png))).ContainsKey("transcript"), "未知附件欄位未拒絕。");
+Check((await Attachments(textResume, File("transcript", png, IdentityImageValidator.MaxFileBytes + 1))).ContainsKey("transcript"), "一般附件單檔超過 10 MB 未拒絕。");
+Check((await Attachments(textResume, File("transcript", png, AttachmentValidator.MaxTotalBytes))).ContainsKey("transcript"), "含證件的附件總大小限制未生效。");
+var residentData = new Dictionary<string, string>(textResume) { ["identifier"] = "A800000014" };
+var residentMissing = await Attachments(residentData, File("transcript", png));
+Check(residentMissing.ContainsKey("financial") && residentMissing.ContainsKey("chinese"), "居留證的財力及 A2 證明缺件未拒絕。");
+Check((await Attachments(residentData, File("transcript", pdf), File("financial", png), File("chinese", pdf))).Count == 0, "居留證附件完整仍未通過。");
+var foreignData = new Dictionary<string, string>(textResume) { ["education-type"] = "foreign" };
+var foreignMissing = await Attachments(foreignData, File("transcript", png));
+Check(foreignMissing.ContainsKey("entry-exit") && foreignMissing.ContainsKey("verified-education"), "國外學歷的出入境及學歷驗證缺件未拒絕。");
+Check((await Attachments(foreignData, File("transcript", pdf), File("entry-exit", png), File("verified-education", pdf))).Count == 0, "國外學歷附件完整仍未通過。");
+Console.WriteLine("其餘附件測試通過：混合格式、必填條件、數量、PDF 解析與頁數、圖片尺寸、單檔與總大小。");
+
 if (args.Length > 0)
 {
     using var client = new HttpClient(new HttpClientHandler { CookieContainer=new CookieContainer(), AllowAutoRedirect=false }) { BaseAddress=new Uri(args[0]) };
@@ -89,7 +131,8 @@ if (args.Length > 0)
     {
         using var content = new MultipartFormDataContent();
         foreach (var pair in body) content.Add(new StringContent(pair.Value), pair.Key);
-        foreach (var file in files) content.Add(new ByteArrayContent(file.Bytes), file.Name, "demo.png");
+        foreach (var file in files.Concat(new[] { (Name: "transcript", Bytes: pdf), (Name: "resume-file", Bytes: png) }))
+            content.Add(new ByteArrayContent(file.Bytes), file.Name, "demo.bin");
         return await client.PostAsync("/Exam?handler=Check", content);
     }
     var valid = await PostImages(("id-front", png), ("id-back", jpeg));
@@ -98,16 +141,27 @@ if (args.Length > 0)
     var invalidImage = await PostImages(("id-front", System.Text.Encoding.UTF8.GetBytes("fake jpg")), ("id-back", png));
     Check(invalidImage.StatusCode == HttpStatusCode.UnprocessableEntity && (await invalidImage.Content.ReadAsStringAsync()).Contains("id-front"), "HTTP 偽裝圖片未回傳欄位錯誤。");
     Check((await PostImages(("id-front", png), ("id-front", png), ("id-back", png))).StatusCode == HttpStatusCode.UnprocessableEntity, "HTTP 正面欄位夾帶兩個檔案未拒絕。");
-    Check((await PostImages(("id-front", png), ("id-back", png), ("transcript", png))).StatusCode == HttpStatusCode.BadRequest, "HTTP 非本批附件未拒絕。");
+    Check((await PostImages(("id-front", png), ("id-back", png), ("unknown", png))).StatusCode == HttpStatusCode.UnprocessableEntity, "HTTP 未知附件欄位未拒絕。");
+    var badTranscript = await PostImages(("id-front", png), ("id-back", png), ("transcript", "%PDF-1.4 broken"u8.ToArray()));
+    Check(badTranscript.StatusCode == HttpStatusCode.UnprocessableEntity && (await badTranscript.Content.ReadAsStringAsync()).Contains("transcript"), "HTTP PDF 解析錯誤未回傳成績單欄位。");
+    body["identifier"] = "A800000014";
+    var missingResidentProof = await PostImages(("id-front", png), ("id-back", png));
+    Check(missingResidentProof.StatusCode == HttpStatusCode.UnprocessableEntity && (await missingResidentProof.Content.ReadAsStringAsync()).Contains("financial"), "HTTP 居留證缺件未回傳欄位錯誤。");
+    Check((await PostImages(("id-front", png), ("id-back", png), ("financial", pdf), ("chinese", png))).StatusCode == HttpStatusCode.OK, "HTTP 居留證完整附件未通過。");
+    body["identifier"] = data["identifier"];
+    body["education-type"] = "foreign";
+    Check((await PostImages(("id-front", png), ("id-back", png))).StatusCode == HttpStatusCode.UnprocessableEntity, "HTTP 國外學歷缺件未拒絕。");
+    Check((await PostImages(("id-front", png), ("id-back", png), ("entry-exit", pdf), ("verified-education", png))).StatusCode == HttpStatusCode.OK, "HTTP 國外學歷完整附件未通過。");
+    body["education-type"] = "domestic";
     Check((await PostImages(("id-front", new byte[IdentityImageValidator.MaxFileBytes + 1]), ("id-back", png))).StatusCode == HttpStatusCode.UnprocessableEntity, "HTTP 超過單檔限制未拒絕。");
-    var oversizedRequest = await PostImages(("id-front", new byte[22 * 1024 * 1024]), ("id-back", png));
+    var oversizedRequest = await PostImages(("id-front", new byte[52 * 1024 * 1024]), ("id-back", png));
     // Razor Pages 防偽驗證會先讀取表單；超限可能由該層轉成 400，或由伺服器直接回 413。
     Check(oversizedRequest.StatusCode is HttpStatusCode.BadRequest or HttpStatusCode.RequestEntityTooLarge, "HTTP 總請求未拒絕，狀態：" + oversizedRequest.StatusCode);
     body["preference-1"]="OTHER";
     Check((await PostImages(("id-front", png), ("id-back", png))).StatusCode == HttpStatusCode.UnprocessableEntity,"偽造系所未拒絕。");
     body["flow"]=Guid.NewGuid().ToString("N");
     Check((await PostImages(("id-front", png), ("id-back", png))).StatusCode == HttpStatusCode.Forbidden,"偽造同意未拒絕。");
-    Console.WriteLine("HTTP 驗證通過：同意、防偽、圖片傳送與錯誤回應、大小限制、偽造系所與流程。");
+    Console.WriteLine("HTTP 驗證通過：同意、防偽、混合附件、居留證／國外學歷條件、PDF 錯誤、大小限制、偽造系所與流程。");
 }
 
 sealed class TestSession : ISession

@@ -2,15 +2,15 @@
 
 採用 C# / ASP.NET Core 10 Razor Pages、PostgreSQL 18 與 Docker Compose。
 本專案與 E 完全獨立，不連線至 E 的資料庫、不使用 E 的設定或檔案。
-目前已完成首頁（Default 對應 Index）、隱私告知（Agree），以及 Exam 的基本資料、聯絡資料、緊急聯絡人、報考資格／學歷與志願選填前端。可從首頁開始，勾選同意後進入表單；「檢查資料」只驗證前端欄位，不會送出或儲存資料。尚無報名送出、報到或登入功能。
+目前已完成首頁（Default 對應 Index）、隱私告知（Agree），以及 Exam 的資料、志願與附件選填。「檢查資料」會將文字與附件送到後端驗證，但不永久保存；尚無正式報名建檔、報到或登入功能。
 
-PostgreSQL 是專案必要交付。志願選單已透過網站專用帳號讀取獨立資料庫的學期系所。後續須在同一交易寫入報名、志願與同意紀錄，驗證重複提交防護及容器重啟後資料保留。
+PostgreSQL 是專案必要交付。志願選單已透過網站專用帳號讀取獨立資料庫的學期系所。後續須在同一交易寫入報名、志願、文件資訊及切結書資料，驗證重複提交防護及容器重啟後資料保留。個資告知不另建同意版本與時間的資料庫紀錄。
 
 ## 流程設計
 
 目前功能拆分、頁面進度、未接通步驟與未規劃項目，統一從 [專案進度樹](docs/專案進度樹.md) 查看；它是進度入口，細部規則參考下列設計文件。
 
-三套既有系統的唯讀盤點、Demo 流程與分批範圍，請見 [Demo 報名流程與第一版範圍](docs/DEMO報名流程與第一版範圍.md)。目前完成第 1、2 批前端，以及第 3 批的志願選填；確認畫面及後端仍待實作。早鳥功能不納入本次移植。
+三套既有系統的唯讀盤點、Demo 流程與分批範圍，請見 [Demo 報名流程與第一版範圍](docs/DEMO報名流程與第一版範圍.md)。目前文字與附件檢查已接通；簽名後端驗證、成績單合併及正式報名流程仍待實作。早鳥功能不納入本次移植。
 
 首頁為 http://localhost:8080/，隱私告知為 http://localhost:8080/Agree。首頁僅保留報名須知與一個開始報名入口，沒有頁首切換導覽、宣傳標語或裝飾性卡片。無學校名稱、校徽或外部字型／腳本依賴。
 
@@ -24,11 +24,11 @@ Exam 預覽為 http://localhost:8080/Exam。學歷及附件欄位依資格顯示
 
 志願選填透過 /api/departments 讀取資料庫中目前學期的啟用系所；目前學期由 ADMISSIONS_SMTR 設定，預設 DEMO。可選 1–3 個志願，第一志願必填、不可重複、不可跳號；錯誤會顯示在欄位及摘要中。資料載入失敗或沒有系所時會停用選單與檢查按鈕並提示重新整理。
 
-目前沒有正式報名送出、附件保存或確認畫面。Exam 必須從 Agree 同意後進入；直接開啟 /Exam 或使用無效流程會回到 Agree。前端檢查通過後，只傳送文字欄位到後端重新檢查，包含證號、性別、生日、聯絡、地址、學歷、自傳文字與資料庫系所志願。附件、裁切結果與簽名尚未送至後端驗證，檢查通過仍不代表報名成功。地址讀同站靜態 JSON、系所透過 API 從資料庫讀取；不使用 localStorage、sessionStorage 保存填寫內容。
+目前沒有正式報名送出、附件永久保存或確認畫面。Exam 必須從 Agree 同意後進入；直接開啟 /Exam 或使用無效流程會回到 Agree。前端檢查通過後，傳送文字、裁切後證件及目前啟用的其他附件到後端重新檢查；後端依證號、學歷及自傳填寫方式判斷附件必填。單檔限 10 MB、合計限 50 MB，成績單限 1–10 份，PDF 每份限 1–50 頁。圖片實際解碼檢查（證件長寬各限 1600 像素，其餘各限 6000）；PDF 使用 PdfPig 嚴格解析結構及逐頁讀取，不做畫面渲染或資格審核。簽名尚未傳到後端，成績單尚未合併，檢查通過仍不代表報名成功。地址讀同站靜態 JSON、系所透過 API 從資料庫讀取；不使用 localStorage、sessionStorage 保存填寫內容。
 
 同意流程最長有效兩小時，綁定瀏覽器 Session 與招生學期；伺服器記憶體保存 Session，網站重啟後原同意狀態失效，需重新閱讀並開始。每次 Agree 同意建立不同的流程識別。過期時不自動清除目前表單，但後端拒絕檢查；重新開始後尚無草稿還原功能。未登入時的同意流程不等同學生帳號或正式簽署紀錄。
 
-後端規則測試：`dotnet run --project tests/RegistrationChecks/RegistrationChecks.csproj`。本機網站更新啟動後可用 `dotnet run --project tests/RegistrationChecks/RegistrationChecks.csproj -- http://localhost:8080` 測試 HTTP；只傳送虛構文字資料，不建立報名或寫入附件。已驗證略過同意、防偽權杖缺漏、偽造流程及系所被拒絕，有效文字資料通過。
+後端規則測試：`dotnet run --project tests/RegistrationChecks/RegistrationChecks.csproj`。本機網站更新啟動後可用 `dotnet run --project tests/RegistrationChecks/RegistrationChecks.csproj -- http://localhost:8080` 測試 HTTP；只傳送虛構文字、程式產生的色塊圖片與 PDF，不建立報名或永久保存附件。已驗證同意與防偽、有效混合附件、條件式缺件、非支援內容、損壞 PDF、數量及大小限制與偽造系所。
 
 前端驗證截圖位於 artifacts/ui-preview。2026-11-10 已通過 .NET 編譯、Docker 網站建置、Agree → Exam 往返、13 個必填提示、空白字元、Email／電話／郵遞區號格式、未來生日、錯誤連結定位及修正後通過檢查。桌面 1280px 與手機 390px 寬度無水平溢出，瀏覽器未見 JavaScript 錯誤。
 
@@ -76,7 +76,7 @@ Get-Content database/verify_documents.sql -Raw -Encoding Unicode | docker compos
 
 目前報名與志願表雖已建立，網站仍無正式送出功能，也尚未授予網站帳號讀寫這兩張表的權限；須待後端驗證、條款、附件及簽名處理完整後一併串接。報名測試只用虛構資料，不代表已完成學生報名流程。
 
-私有附件儲存基礎已加入 PrivateFileStore：由系統產生不含證號的隨機儲存鍵，以串流限制單檔 10 MB、計算 SHA-256，失敗清除半份檔案。檔案不加密；SHA-256 只是內容摘要。此層只儲存上層已驗證的內容，本身不判斷圖片或 PDF 是否有效，也不檢查學生身分；目前無上傳／下載端點，尚未與報名交易或文件版本寫入串接。內部儲存測試可用 `dotnet run --project tests/StorageChecks/StorageChecks.csproj` 執行。檔案／SQL 失敗協調、重啟孤兒檔清理與還原演練仍待整合，不應視為已完成。
+私有附件儲存基礎已加入 PrivateFileStore：由系統產生不含證號的隨機儲存鍵，以串流限制單檔 10 MB、計算 SHA-256，失敗清除半份檔案。檔案不加密；SHA-256 只是內容摘要。此層只儲存上層已驗證的內容，本身不判斷圖片或 PDF 是否有效，也不檢查學生身分；目前的附件檢查端點不呼叫此儲存層，尚未與報名交易或文件版本寫入串接，也無下載端點。內部儲存測試可用 `dotnet run --project tests/StorageChecks/StorageChecks.csproj` 執行。檔案／SQL 失敗協調、重啟孤兒檔清理與還原演練仍待整合，不應視為已完成。
 
 第二個命令會更新同名 admissions_web 角色的密碼；若資料庫原已存在此角色，應先確認它是此 Demo 的專用角色。此腳本會拒絕具超級使用者等高權限屬性的同名角色，但不會移除角色既有的其他授權或角色成員資格。正式部署應另外審核完整權限。
 
@@ -109,7 +109,7 @@ docker compose -f docker_compose.yml down
 - 網站僅綁定主機 127.0.0.1，供 localhost Demo；資料庫未公開主機連接埠。
 - 網站以 admissions_web 連線 db:5432，目前僅需查詢 departments；建立表格及授權使用初始化帳號 admissions，不由網站執行。
 - postgres_data 保存資料庫；uploads 保存附件；data_protection 保存 ASP.NET Core 資料保護金鑰。
-- Storage__UploadPath 已設定為 /app/data/uploads，供後續附件功能使用；目前沒有上傳功能。
+- Storage__UploadPath 已設定為 /app/data/uploads，供後續附件永久保存使用；目前只傳送附件檢查，未接通永久保存。
 - docker compose down 保留上述 volumes。不要加 --volumes / -v，除非確定要刪除所有持久化資料。Volume 不是備份。
 - .env 不納入版控或映像。環境變數仍可被有 Docker 管理權限的人讀取，此為本機 Demo 設定。
 - POSTGRES_USER 在官方映像中是初始化超級使用者，只供初始化與維護；網站日常使用獨立的 admissions_web。未來新增功能所需權限必須逐項設定。

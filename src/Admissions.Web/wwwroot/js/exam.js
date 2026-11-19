@@ -51,6 +51,9 @@ function validateField(field) {
         field.setCustomValidity(`請${field.tagName === "SELECT" ? "選擇" : "填寫"}「${field.dataset.label}」。`);
     } else if (field.id === "id-front" || field.id === "id-back") {
         if (!crops.isConfirmed(field.id)) field.setCustomValidity("請選擇圖片並確認裁切。");
+    } else if (field.type === "file") {
+        if (field.id === "transcript" && field.files.length > 10) field.setCustomValidity("歷年成績單最多 10 份。");
+        else if ([...field.files].some(file => file.size === 0 || file.size > 10 * 1024 * 1024)) field.setCustomValidity("檔案不得為空，且單檔不得超過 10 MB。");
     } else if (field === identifier) {
         const identity = classifyIdentifier(field.value);
         if (!identity) field.setCustomValidity("證件號碼格式或檢查碼錯誤。" );
@@ -320,17 +323,30 @@ applicationForm.addEventListener("submit", async event => {
     const button = document.getElementById("check-fields");
     const requestRevision = revision;
     button.disabled = true;
-    status.textContent = "正在檢查資料與證件圖片，請稍候。";
+    status.textContent = "正在傳送並檢查資料與附件，請稍候。";
     status.hidden = false;
     try {
         const body = new FormData();
-        // 只傳確認後的裁切圖片；原始證件照片、其他附件與簽名不在本批上傳。
+        // 證件只傳裁切結果；其他附件只傳目前啟用欄位，避免夾帶切換選項前的舊檔。
         for (const field of fields) if (!field.disabled && field.type !== "file") body.append(field.id, field.value);
         for (const id of ["id-front", "id-back"]) body.append(id, await crops.getFile(id));
+        for (const field of fields) {
+            if (field.disabled || field.type !== "file" || ["id-front", "id-back"].includes(field.id)) continue;
+            for (const file of field.files) body.append(field.id, file);
+        }
+        if ([...body.values()].filter(value => value instanceof Blob).reduce((sum, file) => sum + file.size, 0) > 50 * 1024 * 1024) {
+            const field = document.getElementById("transcript");
+            field.setCustomValidity("所有附件合計不得超過 50 MB（含裁切後的證件圖片）。");
+            showFieldError(field);
+            updateSummary();
+            summary.focus();
+            status.textContent = "請減少附件總大小後重新檢查。";
+            return;
+        }
         body.append("flow", document.getElementById("flow").value);
         body.append("__RequestVerificationToken", applicationForm.querySelector('[name="__RequestVerificationToken"]').value);
         const response = await fetch("/Exam?handler=Check", { method: "POST", body });
-        if (response.status === 413) throw new Error("圖片總大小超過限制，請縮小圖片後重試。");
+        if (response.status === 413 || response.status === 400) throw new Error("附件大小或送出格式不符限制；請確認單檔不超過 10 MB、合計不超過 50 MB，必要時重新整理後重試。");
         const result = await response.json();
         if (revision !== requestRevision) {
             status.textContent = "資料已變更，請重新檢查。";
@@ -343,7 +359,7 @@ applicationForm.addEventListener("submit", async event => {
             if (!updateSummary()) summary.focus();
         }
     } catch (error) {
-        status.textContent = error.message === "圖片總大小超過限制，請縮小圖片後重試。" ? error.message : "後端檢查未完成，資料未儲存，請稍後重試。";
+        status.textContent = error.message.startsWith("附件大小或送出格式不符限制") ? error.message : "後端檢查未完成，資料未儲存，請稍後重試。";
     } finally {
         button.disabled = false;
     }

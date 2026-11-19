@@ -27,28 +27,25 @@ public static class IdentityImageValidator
             using var stream = file.OpenReadStream();
             using var buffer = new MemoryStream();
             await stream.CopyToAsync(buffer, cancellationToken);
-            using var encoded = SKData.CreateCopy(buffer.GetBuffer().AsSpan(0, (int)buffer.Length));
-            using var codec = SKCodec.Create(encoded);
-            if (codec is null)
-            {
-                errors[side] = "證件圖片無法讀取或內容損壞，請重新選擇並裁切。";
-                continue;
-            }
-            if (codec.EncodedFormat is not (SKEncodedImageFormat.Jpeg or SKEncodedImageFormat.Png))
-            {
-                errors[side] = "證件圖片僅接受 JPG 或 PNG 格式。";
-                continue;
-            }
-            var info = codec.Info;
-            if (info.Width <= 0 || info.Height <= 0 || info.Width > 1600 || info.Height > 1600 || codec.FrameCount > 1)
-            {
-                errors[side] = "請重新確認裁切；圖片長寬不得超過 1600 像素，且須為單張靜態圖片。";
-                continue;
-            }
-            using var pixels = new SKBitmap(new SKImageInfo(info.Width, info.Height, SKColorType.Rgba8888, SKAlphaType.Premul));
-            if (codec.GetPixels(pixels.Info, pixels.GetPixels()) != SKCodecResult.Success)
-                errors[side] = "證件圖片無法完整讀取或內容損壞，請重新選擇並裁切。";
+            var error = ValidateImage(buffer.GetBuffer().AsSpan(0, (int)buffer.Length), 1600);
+            if (error is not null) errors[side] = error;
         }
         return errors;
+    }
+
+    // 證件及其他附件共用解碼檢查，依用途傳入不同的尺寸上限。
+    internal static string? ValidateImage(ReadOnlySpan<byte> bytes, int maxDimension)
+    {
+        using var encoded = SKData.CreateCopy(bytes);
+        using var codec = SKCodec.Create(encoded);
+        if (codec is null) return "圖片無法讀取或內容損壞，請重新選擇。";
+        if (codec.EncodedFormat is not (SKEncodedImageFormat.Jpeg or SKEncodedImageFormat.Png))
+            return "圖片僅接受 JPG 或 PNG 格式。";
+        var info = codec.Info;
+        if (info.Width <= 0 || info.Height <= 0 || info.Width > maxDimension || info.Height > maxDimension || codec.FrameCount > 1)
+            return $"圖片長寬不得超過 {maxDimension} 像素，且須為單張靜態圖片。";
+        using var pixels = new SKBitmap(new SKImageInfo(info.Width, info.Height, SKColorType.Rgba8888, SKAlphaType.Premul));
+        return codec.GetPixels(pixels.Info, pixels.GetPixels()) == SKCodecResult.Success
+            ? null : "圖片無法完整讀取或內容損壞，請重新選擇。";
     }
 }

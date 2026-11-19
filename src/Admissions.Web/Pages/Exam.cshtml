@@ -201,7 +201,8 @@
     </fieldset>
     <fieldset>
         <legend>上傳文件</legend>
-        <p class="form-note">請使用示範檔案。「檢查資料」會傳送裁切後的證件正反面供後端檢查，不會永久儲存；其餘附件與簽名目前仍僅供預覽。</p>
+        <p class="form-note">請使用示範檔案。「檢查資料」會傳送附件進行格式檢查，不會永久儲存；簽名尚未傳送。</p>
+        <p class="form-note">單檔限 10 MB，所有附件合計限 50 MB。證件以外的附件接受 JPG、PNG 或可直接開啟、不需輸入密碼的 PDF；圖片長寬各不超過 6000 像素，PDF 每份限 1 至 50 頁。</p>
         <div class="form-grid">
             @foreach (var side in new[] { "front", "back" }) {
                 var label = side == "front" ? "正面" : "反面";
@@ -220,7 +221,7 @@
                     <div class="crop-result" hidden><p>裁切後預覽</p><img class="crop-preview" alt="證件裁切後預覽" /><div><button type="button" class="button button-secondary crop-edit">重新裁切</button></div></div>
                 </div>
             }
-            <div class="field field-full"><label for="transcript">歷年成績單 *</label><input id="transcript" type="file" accept=".jpg,.jpeg,.png,.pdf" multiple required data-label="歷年成績單" /><small class="field-hint">可選擇多個 PDF 或圖片；電腦版請按住 Ctrl 鍵，再以滑鼠左鍵選取多個檔案。目前尚未提供合併與送出。</small><span id="transcript-error" class="field-error" hidden></span></div>
+            <div class="field field-full"><label for="transcript">歷年成績單 *</label><input id="transcript" type="file" accept=".jpg,.jpeg,.png,.pdf" multiple required data-label="歷年成績單" /><small class="field-hint">可選擇 1 至 10 個 PDF 或圖片；電腦版請按住 Ctrl 鍵，再以滑鼠左鍵選取多個檔案。會依選檔順序檢查，目前尚未合併 PDF。</small><span id="transcript-error" class="field-error" hidden></span></div>
             <div class="field field-full"><label for="resume-mode">自傳填寫方式 *</label><select id="resume-mode" required data-label="自傳填寫方式"><option value="file">上傳一個檔案</option><option value="text">填寫三段文字</option></select><span id="resume-mode-error" class="field-error" hidden></span></div>
             <div class="field field-full" id="resume-file-area"><label for="resume-file">自傳檔案 *</label><input id="resume-file" type="file" accept=".pdf,.jpg,.jpeg,.png" required data-label="自傳檔案" /><span id="resume-file-error" class="field-error" hidden></span></div>
             <div class="field field-full" id="resume-text-area" hidden>
@@ -251,5 +252,5 @@
     <noscript><p class="form-note">請啟用 JavaScript 以檢查欄位。本頁不會儲存或送出資料。</p></noscript>
 </form>
 @section Scripts {
-    <script src="/js/exam.js?v=identity-images-1" type="module"></script>
+    <script src="/js/exam.js?v=attachments-check-1" type="module"></script>
 }
