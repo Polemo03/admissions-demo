@@ -2,25 +2,41 @@
 
 採用 C# / ASP.NET Core 10 Razor Pages、PostgreSQL 18 與 Docker Compose。
 本專案與 E 完全獨立，不連線至 E 的資料庫、不使用 E 的設定或檔案。
-目前已完成首頁（Default 對應 Index）、隱私告知（Agree），以及 Exam 的基本資料、聯絡資料與緊急聯絡人前端。可從首頁開始，勾選同意後進入表單；「檢查資料」只驗證前端欄位，不會送出或儲存資料。尚無報名送出、報到、登入或資料表功能。
+目前已完成首頁（Default 對應 Index）、隱私告知（Agree），以及 Exam 的基本資料、聯絡資料、緊急聯絡人、報考資格／學歷與志願選填前端。可從首頁開始，勾選同意後進入表單；「檢查資料」只驗證前端欄位，不會送出或儲存資料。尚無報名送出、報到或登入功能。
+
+PostgreSQL 是專案必要交付。志願選單已透過網站專用帳號讀取獨立資料庫的學期系所。後續須在同一交易寫入報名、志願與同意紀錄，驗證重複提交防護及容器重啟後資料保留。
 
 ## 流程設計
 
-三套既有系統的唯讀盤點、Demo 流程與分批範圍，請見 [Demo 報名流程與第一版範圍](docs/DEMO報名流程與第一版範圍.md)。目前完成第 1 批及第 2 批的基本／聯絡／緊急聯絡人欄位，其餘為規劃。早鳥功能不納入本次移植。
+目前功能拆分、頁面進度、未接通步驟與未規劃項目，統一從 [專案進度樹](docs/專案進度樹.md) 查看；它是進度入口，細部規則參考下列設計文件。
+
+三套既有系統的唯讀盤點、Demo 流程與分批範圍，請見 [Demo 報名流程與第一版範圍](docs/DEMO報名流程與第一版範圍.md)。目前完成第 1、2 批前端，以及第 3 批的志願選填；確認畫面及後端仍待實作。早鳥功能不納入本次移植。
 
 首頁為 http://localhost:8080/，隱私告知為 http://localhost:8080/Agree。首頁僅保留報名須知與一個開始報名入口，沒有頁首切換導覽、宣傳標語或裝飾性卡片。無學校名稱、校徽或外部字型／腳本依賴。
 
-Agree 保留 independent 原告知的八大項完整條文，僅將校名改為「招生單位」、「本校」改為「本單位」，採可捲動、可鍵盤操作的全文區域。條文已逐字比對，除上述名稱替換外無刪減。勾選同意只控制前端互動，不保存正式同意紀錄。
+Agree 保留 independent 原告知的八大項完整條文，僅將校名改為「招生單位」、「本校」改為「本單位」，採可捲動、可鍵盤操作的全文區域。勾選同意後以 POST 與防偽權杖交由伺服器建立填寫流程；同意時間、條款版本與學期暫存在伺服器 Session，尚未作為正式報名同意紀錄寫入資料庫。
 
-Exam 預覽為 http://localhost:8080/Exam。共 15 個欄位；本人市話選填，郵遞區號唯讀、自動帶入，其他欄位必填。證件號碼可用 DEMO0001，生日用西元日期，未做真實證件檢查碼驗證。緊急聯絡人關係使用固定示範選項，未讀取 E 的參照資料。
+Exam 預覽為 http://localhost:8080/Exam。學歷及附件欄位依資格顯示；本人市話、第二及第三志願選填，郵遞區號唯讀、自動帶入。證件號碼目前檢查臺灣身分證及新舊式統一證號格式與檢查碼，請勿輸入真實個資。緊急聯絡人關係使用固定示範選項，未讀取 E 的參照資料。
+
+報考資格保留 independent 的 28 個選項及完整說明；代碼 01–07、09、10 顯示並要求學校、科系及離校年月，其餘資格隱藏並停止驗證這三欄。學校與科系自由輸入，離校年月使用西元年與月份。切換資格會保留本頁已填學歷；重新整理後不保證保留。這些是原流程的示範選項，尚未實作實際資格、年齡或修業年限審核。
 
 地址採本機 JSON 的 22 縣市、368 行政區：先選縣市，才啟用鄉鎮市區選單；選定行政區後帶入三碼郵遞區號。切換或取消縣市會清空舊行政區與郵遞區號。沒有選行政區時不會顯示舊碼。地址資料載入失敗時有錯誤提示並停用檢查按鈕，重新整理後重試。資料來源、名稱補齊及特殊地區處理見 [行政區與郵遞區號資料來源](docs/行政區與郵遞區號資料來源.md)。
 
-本批沒有早鳥、學歷資格、志願、附件、伺服器驗證或資料庫存取。可直接開啟 /Exam 預覽；正式的後端同意狀態保護在後續批次處理。頁面只讀取同站靜態 JSON，不使用 localStorage、sessionStorage 或網路 API 保存欄位，離開後不保證保留輸入。
+志願選填透過 /api/departments 讀取資料庫中目前學期的啟用系所；目前學期由 ADMISSIONS_SMTR 設定，預設 DEMO。可選 1–3 個志願，第一志願必填、不可重複、不可跳號；錯誤會顯示在欄位及摘要中。資料載入失敗或沒有系所時會停用選單與檢查按鈕並提示重新整理。
+
+目前沒有正式報名送出、附件保存或確認畫面。Exam 必須從 Agree 同意後進入；直接開啟 /Exam 或使用無效流程會回到 Agree。前端檢查通過後，只傳送文字欄位到後端重新檢查，包含證號、性別、生日、聯絡、地址、學歷、自傳文字與資料庫系所志願。附件、裁切結果與簽名尚未送至後端驗證，檢查通過仍不代表報名成功。地址讀同站靜態 JSON、系所透過 API 從資料庫讀取；不使用 localStorage、sessionStorage 保存填寫內容。
+
+同意流程最長有效兩小時，綁定瀏覽器 Session 與招生學期；伺服器記憶體保存 Session，網站重啟後原同意狀態失效，需重新閱讀並開始。每次 Agree 同意建立不同的流程識別。過期時不自動清除目前表單，但後端拒絕檢查；重新開始後尚無草稿還原功能。未登入時的同意流程不等同學生帳號或正式簽署紀錄。
+
+後端規則測試：`dotnet run --project tests/RegistrationChecks/RegistrationChecks.csproj`。本機網站更新啟動後可用 `dotnet run --project tests/RegistrationChecks/RegistrationChecks.csproj -- http://localhost:8080` 測試 HTTP；只傳送虛構文字資料，不建立報名或寫入附件。已驗證略過同意、防偽權杖缺漏、偽造流程及系所被拒絕，有效文字資料通過。
 
 前端驗證截圖位於 artifacts/ui-preview。2026-11-10 已通過 .NET 編譯、Docker 網站建置、Agree → Exam 往返、13 個必填提示、空白字元、Email／電話／郵遞區號格式、未來生日、錯誤連結定位及修正後通過檢查。桌面 1280px 與手機 390px 寬度無水平溢出，瀏覽器未見 JavaScript 錯誤。
 
 地址連動更新後已驗證全部 22 縣市選單合計 368 行政區、切換清空、未選縣市時停用行政區、啟用後必填驗證、新竹市／嘉義市共用三碼、頭份市／員林市完整名稱、離島與完整表單檢查。郵遞區號不再接受手動輸入或 5／6 碼。截圖為 artifacts/ui-preview/address-desktop.png 與 address-mobile.png。
+
+2026-11-12 學歷資格更新已逐一驗證 28 個資格的顯示／必填規則、完整資格說明、空白字元檢查、切換後保留輸入與排除隱藏欄位錯誤，以及完整表單檢查。通過 .NET 編譯與 Docker 網站建置；桌面及手機 390px 寬度無水平溢出，瀏覽器未見 JavaScript 錯誤。截圖為 artifacts/ui-preview/education-desktop.png 與 education-mobile.png。
+
+2026-11-12 志願更新已通過規則測試（`node tests/preferences.test.mjs`，測試用 Node.js，網站部署不需要）、.NET 編譯與 Docker 網站建置。瀏覽器已驗證必填、重複、跳號、修正後清除錯誤、只填一個／填滿三個的完整表單檢查，以及系所資料載入失敗與恢復。桌面及手機 390px 無水平溢出；正常載入時未見 JavaScript 錯誤。截圖為 artifacts/ui-preview/preferences-desktop.png、preferences-mobile.png。
 
 ## 啟動（PowerShell）
 
@@ -31,7 +47,7 @@ Copy-Item .env.example .env
 notepad .env
 ```
 
-將 POSTGRES_PASSWORD 改為自己的隨機長密碼並儲存，再執行：
+將 POSTGRES_PASSWORD 及 APP_DB_PASSWORD 分別改為不同的隨機長密碼並儲存；現有 .env 需補上 APP_DB_PASSWORD。再執行：
 
 ```powershell
 docker compose -f docker_compose.yml config --quiet
@@ -42,7 +58,41 @@ docker compose -f docker_compose.yml up -d --build
 檔名依本專案需求使用 docker_compose.yml，因此每次命令都需指定 -f。
 首次建置需連網下載官方映像及還原 .NET 專案，不需要主機預先安裝 .NET 或 PostgreSQL。
 
+## 首批資料庫結構
+
+資料庫容器啟動後，可從專案目錄執行以下命令，建立學期系所表及 `DEMO` 學期的四筆示範資料。SQL 檔為 UTF-16 LE BOM，使用 PowerShell 解碼後送入 psql；不要直接以 PostgreSQL 的 UTF-8 腳本執行器讀取原檔。migration 使用版本紀錄及交易，可重複執行而不覆寫既有資料。
+
+```powershell
+Get-Content database/001_departments.sql -Raw -Encoding Unicode | docker compose -f docker_compose.yml exec -T db psql -v ON_ERROR_STOP=1 -U admissions -d admissions
+Get-Content database/002_web_role.sql -Raw -Encoding Unicode | docker compose -f docker_compose.yml exec -T db psql -v ON_ERROR_STOP=1 -U admissions -d admissions
+Get-Content database/003_applications.sql -Raw -Encoding Unicode | docker compose -f docker_compose.yml exec -T db psql -v ON_ERROR_STOP=1 -U admissions -d admissions
+Get-Content database/004_documents.sql -Raw -Encoding Unicode | docker compose -f docker_compose.yml exec -T db psql -v ON_ERROR_STOP=1 -U admissions -d admissions
+Get-Content database/verify_departments.sql -Raw -Encoding Unicode | docker compose -f docker_compose.yml exec -T db psql -v ON_ERROR_STOP=1 -U admissions -d admissions
+Get-Content database/verify_applications.sql -Raw -Encoding Unicode | docker compose -f docker_compose.yml exec -T db psql -v ON_ERROR_STOP=1 -U admissions -d admissions
+Get-Content database/verify_documents.sql -Raw -Encoding Unicode | docker compose -f docker_compose.yml exec -T db psql -v ON_ERROR_STOP=1 -U admissions -d admissions
+```
+
+前四個命令分別建立系所表、設定網站專用帳號、建立報名與志願表及文件版本表。後三個是驗證命令，使用原始 DEMO 示範資料及虛構資料，測試資料在交易中回復；報名及文件測試以負數測試 ID 避免消耗正式編號。這些命令需依序手動執行，不會因啟動容器自動執行；首次執行前應等資料庫啟動完成。`DEMO` 是暫定測試學期。調整 APP_DB_PASSWORD 後須先重新建立 db 容器以更新其環境，再執行第二個命令更新資料庫角色密碼，最後重新建立 web 容器，否則可能無法連線。
+
+目前報名與志願表雖已建立，網站仍無正式送出功能，也尚未授予網站帳號讀寫這兩張表的權限；須待後端驗證、條款、附件及簽名處理完整後一併串接。報名測試只用虛構資料，不代表已完成學生報名流程。
+
+私有附件儲存基礎已加入 PrivateFileStore：由系統產生不含證號的隨機儲存鍵，以串流限制單檔 10 MB、計算 SHA-256，失敗清除半份檔案。檔案不加密；SHA-256 只是內容摘要。此層只儲存上層已驗證的內容，本身不判斷圖片或 PDF 是否有效，也不檢查學生身分；目前無上傳／下載端點，尚未與報名交易或文件版本寫入串接。內部儲存測試可用 `dotnet run --project tests/StorageChecks/StorageChecks.csproj` 執行。檔案／SQL 失敗協調、重啟孤兒檔清理與還原演練仍待整合，不應視為已完成。
+
+第二個命令會更新同名 admissions_web 角色的密碼；若資料庫原已存在此角色，應先確認它是此 Demo 的專用角色。此腳本會拒絕具超級使用者等高權限屬性的同名角色，但不會移除角色既有的其他授權或角色成員資格。正式部署應另外審核完整權限。
+
 ## 檢查與停止
+
+### 以 pgAdmin 查看資料庫（選用）
+
+pgAdmin 是本機管理工具，預設不隨網站啟動。在 `.env` 設定 `PGADMIN_EMAIL` 和與其他帳號不同的隨機 `PGADMIN_PASSWORD`，然後在專案目錄執行：
+
+```powershell
+docker compose -f docker_compose.yml --profile tools up -d pgadmin
+```
+
+在部署電腦開啟 http://localhost:5050，以 `.env` 的 pgAdmin 帳密登入；`PGADMIN_EMAIL` 僅為登入名稱，無需使用真實信箱。可用 `PGADMIN_PORT` 修改本機連接埠。新增伺服器連線時，名稱可自訂；Connection 填入 Host `db`、Port `5432`、Maintenance database `admissions`。只看系所可用帳號 `admissions_web` 與 `.env` 的 `APP_DB_PASSWORD`；需要管理資料庫時使用 `admissions` 與 `POSTGRES_PASSWORD`。這些是資料庫帳密，與 pgAdmin 登入帳密不同。連線後可在 Databases → admissions → Schemas → public → Tables 查看資料表。
+
+停止管理介面可使用 `docker compose -f docker_compose.yml --profile tools stop pgadmin`，不會停止網站或資料庫。管理介面綁定 `127.0.0.1`，PostgreSQL 不公開主機連接埠；其他電腦無法透過該綁定直接連線。`pgadmin_data` volume 保存 pgAdmin 自身設定及伺服器連線；第一次建立 volume 時的登入帳密會初始化 pgAdmin，之後只改 `.env` 不會自動變更既有帳密，需透過 pgAdmin 自行更改。不要把 `.env`、備份或憑證推送到 Git。
 
 ```powershell
 docker compose -f docker_compose.yml ps
@@ -57,12 +107,12 @@ docker compose -f docker_compose.yml down
 ## 設定與資料保存
 
 - 網站僅綁定主機 127.0.0.1，供 localhost Demo；資料庫未公開主機連接埠。
-- 網站內部的資料庫位址為 db:5432。Database__* 設定已傳入，後續資料存取功能需讀取這些設定；目前未安裝資料庫驅動。
+- 網站以 admissions_web 連線 db:5432，目前僅需查詢 departments；建立表格及授權使用初始化帳號 admissions，不由網站執行。
 - postgres_data 保存資料庫；uploads 保存附件；data_protection 保存 ASP.NET Core 資料保護金鑰。
 - Storage__UploadPath 已設定為 /app/data/uploads，供後續附件功能使用；目前沒有上傳功能。
 - docker compose down 保留上述 volumes。不要加 --volumes / -v，除非確定要刪除所有持久化資料。Volume 不是備份。
 - .env 不納入版控或映像。環境變數仍可被有 Docker 管理權限的人讀取，此為本機 Demo 設定。
-- POSTGRES_USER 在官方映像中是初始化超級使用者，目前帳號只供建置環境；實作資料存取與正式上線前需另建最小權限應用帳號。
+- POSTGRES_USER 在官方映像中是初始化超級使用者，只供初始化與維護；網站日常使用獨立的 admissions_web。未來新增功能所需權限必須逐項設定。
 - POSTGRES_PASSWORD 僅在首次初始化空資料 volume 時設定密碼。修改 .env 不會變更既有資料庫密碼，需同步變更資料庫帳號密碼。
 - PostgreSQL 使用固定主版本 18，其 volume 掛載於 /var/lib/postgresql；未來升級主版本需另外安排資料遷移。
 - 正式對外部署前需完成帳號授權、HTTPS、備份及資料庫權限設定。

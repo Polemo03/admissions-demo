@@ -1,4 +1,5 @@
 ﻿@page
+@model Admissions.Web.Pages.AgreeModel
 @{
     Layout = "_Layout";
     ViewData["Title"] = "個人資料告知事項";
@@ -73,9 +74,11 @@ C001 辨識個人者、C002 辨識財務者、C003 政府資料中之辨識者�
 您可以自由選擇是否提供相關個人資料，惟若拒絕提供相關個人資料或所提供之資料有不足、不實或有誤者，致使本單位因無法進行必要行政作業程序而造成您個人權益受損情事時，應自負責任。
 8. 本單位得依據法令或主管機關、司法機關依法所為之要求，提供個人資料及相關資料予相關主管機關或司法機關。</div>
 
-<form id="consent-form" class="consent-form">
+@if (ViewData["ConsentError"] is string consentError) { <p role="alert" class="field-error">@consentError</p> }
+<form id="consent-form" class="consent-form" method="post">
+    @Html.AntiForgeryToken()
     <label class="consent-label" for="privacy-consent">
-        <input id="privacy-consent" type="checkbox" required aria-describedby="consent-help" />
+        <input id="privacy-consent" name="consent" value="true" type="checkbox" required aria-describedby="consent-help" />
         <span>我已詳細閱讀並接受上述告知事項</span>
     </label>
     <div class="consent-actions">
@@ -87,5 +90,5 @@ C001 辨識個人者、C002 辨識財務者、C003 政府資料中之辨識者�
 </form>
 
 @section Scripts {
-    <script src="/js/agree.js" defer></script>
+    <script src="/js/agree.js?v=consent-1" defer></script>
 }

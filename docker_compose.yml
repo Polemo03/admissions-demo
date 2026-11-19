@@ -13,12 +13,30 @@ services:
       Database__Host: db
       Database__Port: "5432"
       Database__Name: admissions
-      Database__Username: admissions
-      Database__Password: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env}
+      Database__Username: admissions_web
+      Database__Password: ${APP_DB_PASSWORD:?Set APP_DB_PASSWORD in .env}
+      Admissions__Semester: ${ADMISSIONS_SMTR:-DEMO}
       Storage__UploadPath: /app/data/uploads
     volumes:
       - uploads:/app/data/uploads
       - data_protection:/app/data/keys
+    depends_on:
+      db:
+        condition: service_healthy
+    restart: unless-stopped
+
+  # 管理介面僅在需要時啟動，並只允許部署電腦本機連線。
+  pgadmin:
+    image: dpage/pgadmin4:9.17
+    profiles: ["tools"]
+    ports:
+      - "127.0.0.1:${PGADMIN_PORT:-5050}:80"
+    environment:
+      PGADMIN_DEFAULT_EMAIL: ${PGADMIN_EMAIL:-admin@demo.com}
+      PGADMIN_DEFAULT_PASSWORD: ${PGADMIN_PASSWORD:-}
+      PGADMIN_DISABLE_POSTFIX: "1"
+    volumes:
+      - pgadmin_data:/var/lib/pgadmin
     depends_on:
       db:
         condition: service_healthy
@@ -30,6 +48,7 @@ services:
       POSTGRES_DB: admissions
       POSTGRES_USER: admissions
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env}
+      APP_DB_PASSWORD: ${APP_DB_PASSWORD:?Set APP_DB_PASSWORD in .env}
     volumes:
       - postgres_data:/var/lib/postgresql
     healthcheck:
@@ -44,3 +63,4 @@ volumes:
   postgres_data:
   uploads:
   data_protection:
+  pgadmin_data:

@@ -1,0 +1,20 @@
+﻿import assert from "node:assert/strict";
+import { readFile } from "node:fs/promises";
+import { preferenceErrors } from "../src/Admissions.Web/wwwroot/js/preference-rules.mjs";
+
+const departments = JSON.parse((await readFile(new URL("../src/Admissions.Web/wwwroot/data/departments.json", import.meta.url), "utf8")).replace(/^\uFEFF/, ""));
+const ids = departments.map(item => item.id);
+assert.ok(ids.length >= 3);
+assert.equal(new Set(ids).size, ids.length);
+assert.ok(departments.every(item => item.id.trim() && item.name.trim()));
+const [a, b, c] = ids;
+assert.deepEqual(preferenceErrors([a, "", ""], ids), ["", "", ""]);
+assert.deepEqual(preferenceErrors([a, b, ""], ids), ["", "", ""]);
+assert.deepEqual(preferenceErrors([a, b, c], ids), ["", "", ""]);
+assert.ok(preferenceErrors(["", "", ""], ids)[0]);
+assert.ok(preferenceErrors([a, a, ""], ids)[1]);
+assert.ok(preferenceErrors([a, b, a], ids)[2]);
+assert.ok(preferenceErrors([a, "", c], ids)[2]);
+assert.ok(preferenceErrors(["", b, c], ids)[1]);
+assert.ok(preferenceErrors(["OTHER-ACTIVITY", "", ""], ids)[0]);
+console.log("志願規則檢查通過：1–3 志願、必填、重複、跳號及無效系所。");

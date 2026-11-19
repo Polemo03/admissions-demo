@@ -1,14 +1,17 @@
 ﻿@page
+@model Admissions.Web.Pages.ExamModel
 @{
     Layout = "_Layout";
     ViewData["Title"] = "填寫報名資料";
 }
 
 <h1>填寫報名資料</h1>
-<p class="page-intro">本頁僅供填寫預覽，不會儲存或送出報名資料。請使用虛構資料。</p>
-<p class="form-note"><span class="required-mark" aria-hidden="true">*</span> 為必填欄位。目前先提供基本資料、聯絡資料與緊急聯絡人。</p>
+<p class="page-intro">本頁可填寫並檢查資料，尚未提供正式報名建檔。請使用虛構資料。</p>
+<p class="form-note"><span class="required-mark" aria-hidden="true">*</span> 為必填欄位。學歷欄位會依所選報考資格顯示。</p>
 
 <form id="application-form" class="application-form" autocomplete="off">
+    @Html.AntiForgeryToken()
+    <input type="hidden" id="flow" name="flow" value="@Model.Flow" />
     <div id="validation-summary" class="validation-summary" role="alert" tabindex="-1" hidden>
         <h2>請修正以下欄位</h2>
         <ul id="validation-errors"></ul>
@@ -22,9 +25,9 @@
                 <span id="applicant-name-error" class="field-error" hidden></span>
             </div>
             <div class="field">
-                <label for="identifier">證件號碼 <span class="required-mark" aria-hidden="true">*</span></label>
-                <input id="identifier" type="text" maxlength="50" required data-label="證件號碼" aria-describedby="identifier-hint" placeholder="例如 DEMO0001" />
-                <small id="identifier-hint" class="field-hint">請使用示範號碼，勿輸入真實證件號碼。</small>
+                <div class="identifier-heading"><label for="identifier">證件號碼 <span class="required-mark" aria-hidden="true">*</span></label><span id="identifier-status" class="identifier-status" role="status" aria-live="polite"></span></div>
+                <input id="identifier" type="text" maxlength="12" required data-label="證件號碼" aria-describedby="identifier-hint" />
+                <small id="identifier-hint" class="field-hint">請輸入符合格式的虛構身分證或居留證統一證號，勿輸入真實證件號碼。</small>
                 <span id="identifier-error" class="field-error" hidden></span>
             </div>
             <div class="field">
@@ -109,6 +112,137 @@
             </div>
         </div>
     </fieldset>
+    <fieldset>
+        <legend>報考資格與學歷</legend>
+        <div class="form-grid">
+            <div class="field field-full">
+                <label for="education-type">學歷類型 <span class="required-mark" aria-hidden="true">*</span></label>
+                <select id="education-type" required data-label="學歷類型" aria-describedby="education-type-hint"><option value="">請選擇</option><option value="domestic">國內學歷</option><option value="foreign" disabled>國外學歷</option></select>
+                <small id="education-type-hint" class="field-hint">國外學歷須先輸入有效格式的身分證字號。</small>
+                <span id="education-type-error" class="field-error" hidden></span>
+            </div>
+            <div class="field field-full">
+                <label for="qualification">報考資格 <span class="required-mark" aria-hidden="true">*</span></label>
+                <select id="qualification" required data-label="報考資格" aria-describedby="qualification-hint">
+                    <option value="">請選擇報考資格</option>
+                    <option value="01">(一) 公立或經立案之私立高職畢業生。</option>
+                    <option value="02">(二) 應屆或非應屆畢業之普通科高中生。</option>
+                    <option value="03">同等學力資格(1-1) 僅未修習規定修業年限最後一年，因故休學、退學或重讀二年以上且持有證明之高中肄業生。</option>
+                    <option value="04">同等學力資格(1-2) 修滿規定修業年限最後一年之上學期，因故休學或退學一年以上且持有證明之高中肄業生。</option>
+                    <option value="05">同等學力資格(1-3) 修滿規定年限後，因故未能畢業且持有證明之高中肄業生。</option>
+                    <option value="06">同等學力資格(2-1) 修滿三年級下學期後，因故休學或退學一年以上且持有證明之五年制專科肄業生。</option>
+                    <option value="07">同等學力資格(2-2) 修讀四年級或五年級期間，因故休學或退學，或修滿規定年限，因故未能畢業且持有證明之五年制專科肄業生。</option>
+                    <option value="08">同等學力資格(3) 依藝術教育法實施一貫制學制肄業學生，持有修業證明者。</option>
+                    <option value="09">同等學力資格(4) 高級中學及職業進修（補習）學校或實用技能學程（班）三年級（延教班）結業，持有證明者。</option>
+                    <option value="10">同等學力資格(5) 自學進修學力鑑定考試及格，持有高級中學、職業學校或專科學校畢業程度及格證明書。</option>
+                    <option value="11">同等學力資格(6) 知識青年士兵學力鑑別考試及格，持有高中程度及格證明書。</option>
+                    <option value="12">同等學力資格(7) 國軍退除役官兵學力鑑別考試及格，持有高中程度及格證明書。</option>
+                    <option value="13">同等學力資格(8) 軍中隨營補習教育經考試及格，持有高中學力證明書。</option>
+                    <option value="14">同等學力資格(9-1) 公務人員高等考試、普通考試或一等、二等、三等、四等特種考試及格且持有證明者。</option>
+                    <option value="15">同等學力資格(9-2) 專門職業及技術人員高等考試、普通考試或相當等級之特種考試及格且持有證明者。</option>
+                    <option value="16">同等學力資格(10) 持大陸高級中等學校肄業文憑，符合大陸地區學歷採認辦法規定，並有同等學力資格(1)所列情形之一者。</option>
+                    <option value="17">同等學力資格(11-1) 取得丙級技術士證或相當於丙級之單一級技術士證後，從事相關工作經驗五年以上且持有證明者。</option>
+                    <option value="18">同等學力資格(11-2) 取得乙級技術士證或相當於乙級之單一級技術士證後，從事相關工作經驗二年以上且持有證明者。</option>
+                    <option value="19">同等學力資格(11-3) 取得甲級技術士證或相當於甲級之單一級技術士證且持有證明者。</option>
+                    <option value="20">同等學力資格(11-4) 職業訓練機構開設經教育部認可之專科以上教育階段職業繼續教育學分課程及格且持有證明者。</option>
+                    <option value="21">同等學力資格(11-5) 專科以上學校職業繼續教育學分課程及格且持有證明者。</option>
+                    <option value="22">同等學力資格(12-1) 年滿二十二歲，修習專科以上學校推廣教育學分班課程累計達四十學分以上且持有證明者。</option>
+                    <option value="23">同等學力資格(12-2) 年滿二十二歲，修習教育部認可之非正規教育課程累計達四十學分以上且持有證明者。</option>
+                    <option value="24">同等學力資格(12-3) 年滿二十二歲，修習空中大學選修生選修課程（不含推廣教育課程）累計達四十學分以上且持有證明者。</option>
+                    <option value="25">同等學力資格(13-1) 年滿十八歲，修習職業訓練機構開設經學校主管機關認可之高級中等教育階段職業繼續教育學分課程累計達一百五十學分以上，且持有證明者。</option>
+                    <option value="26">同等學力資格(13-2) 年滿十八歲，修習高級中等學校職業繼續教育學分課程累計達一百五十學分以上，且持有證明者。</option>
+                    <option value="27">同等學力資格(14) 空中大學選修生，修畢四十學分以上（不包括推廣教育課程），成績及格，且持有證明者。</option>
+                    <option value="28">同等學力資格(15) 符合高級中等以下教育階段非學校型態實驗教育實施條例第二十九條第二項規定。</option>
+                </select>
+                <small id="qualification-hint" class="field-hint" aria-live="polite">請先選擇報考資格。</small>
+                <span id="qualification-error" class="field-error" hidden></span>
+            </div>
+        </div>
+        <div id="education-fields" class="form-grid education-fields" hidden>
+            <div class="field field-full">
+                <label for="school-name">畢肄業學校 <span class="required-mark" aria-hidden="true">*</span></label>
+                <input id="school-name" type="text" maxlength="100" disabled data-label="畢肄業學校" placeholder="請輸入學校完整名稱" />
+                <span id="school-name-error" class="field-error" hidden></span>
+            </div>
+            <div class="field">
+                <label for="school-department">畢肄業科系 <span class="required-mark" aria-hidden="true">*</span></label>
+                <input id="school-department" type="text" maxlength="100" disabled data-label="畢肄業科系" />
+                <span id="school-department-error" class="field-error" hidden></span>
+            </div>
+            <div class="field">
+                <label for="leaving-month">離校年月 <span class="required-mark" aria-hidden="true">*</span></label>
+                <input id="leaving-month" type="month" disabled data-label="離校年月" aria-describedby="leaving-month-hint" pattern="[0-9]{4}-(0[1-9]|1[0-2])" />
+                <small id="leaving-month-hint" class="field-hint">請使用西元年與月份，例如 2026-06。</small>
+                <span id="leaving-month-error" class="field-error" hidden></span>
+            </div>
+        </div>
+    </fieldset>
+    <fieldset>
+        <legend>志願選填</legend>
+        <p id="preferences-hint" class="form-note" role="status">正在載入示範系所。</p>
+        <div class="form-grid">
+            <div class="field field-full">
+                <label for="preference-1">第一志願 <span class="required-mark" aria-hidden="true">*</span></label>
+                <select id="preference-1" required disabled data-label="第一志願" data-preference="0" aria-describedby="preference-1-hint"><option value="">資料載入中…</option></select>
+                <small id="preference-1-hint" class="field-hint">至少選填一個志願，最多三個；請依順序選填，不可重複。</small>
+                <span id="preference-1-error" class="field-error" hidden></span>
+            </div>
+            <div class="field field-full">
+                <label for="preference-2">第二志願（選填）</label>
+                <select id="preference-2" disabled data-label="第二志願" data-preference="1"><option value="">資料載入中…</option></select>
+                <span id="preference-2-error" class="field-error" hidden></span>
+            </div>
+            <div class="field field-full">
+                <label for="preference-3">第三志願（選填）</label>
+                <select id="preference-3" disabled data-label="第三志願" data-preference="2"><option value="">資料載入中…</option></select>
+                <span id="preference-3-error" class="field-error" hidden></span>
+            </div>
+        </div>
+    </fieldset>
+    <fieldset>
+        <legend>上傳文件</legend>
+        <p class="form-note">請使用示範檔案。「檢查資料」會傳送裁切後的證件正反面供後端檢查，不會永久儲存；其餘附件與簽名目前仍僅供預覽。</p>
+        <div class="form-grid">
+            @foreach (var side in new[] { "front", "back" }) {
+                var label = side == "front" ? "正面" : "反面";
+                <div class="field field-full id-crop" data-side="@side">
+                    <label for="id-@side" id="id-@side-label">身分證@(label) *</label>
+                    <input id="id-@side" type="file" accept="image/jpeg,image/png" required data-label="證件@(label)" />
+                    <small class="field-hint">請選擇 10 MB 以內的 JPG 或 PNG 圖片，調整裁切框至證件四周，確保四角及文字清楚可見。</small>
+                    <span id="id-@side-error" class="field-error" hidden></span>
+                    <div class="crop-editor" hidden>
+                        <div class="crop-stage"><canvas class="crop-image"></canvas><div class="crop-box" aria-hidden="true"><span class="crop-edge n" data-corner="n"></span><span class="crop-edge s" data-corner="s"></span><span class="crop-edge w" data-corner="w"></span><span class="crop-edge e" data-corner="e"></span><span class="crop-handle nw" data-corner="nw"></span><span class="crop-handle ne" data-corner="ne"></span><span class="crop-handle sw" data-corner="sw"></span><span class="crop-handle se" data-corner="se"></span></div></div>
+                        <p class="field-hint">拖曳框線內部移動，拖曳邊線或四角調整範圍。</p>
+                        <details><summary>使用鍵盤調整裁切範圍</summary><div class="crop-controls"><label>左邊界 (%) <input class="crop-left" type="number" min="0" max="99" value="5" /></label><label>上邊界 (%) <input class="crop-top" type="number" min="0" max="99" value="5" /></label><label>右邊界 (%) <input class="crop-right" type="number" min="1" max="100" value="95" /></label><label>下邊界 (%) <input class="crop-bottom" type="number" min="1" max="100" value="95" /></label></div></details>
+                        <div class="crop-actions"><button type="button" class="button button-secondary crop-rotate-left">向左旋轉</button><button type="button" class="button button-secondary crop-rotate-right">向右旋轉</button><button type="button" class="button button-primary crop-confirm">確認裁切</button></div>
+                        <p class="crop-message field-error" role="alert" hidden></p>
+                    </div>
+                    <div class="crop-result" hidden><p>裁切後預覽</p><img class="crop-preview" alt="證件裁切後預覽" /><div><button type="button" class="button button-secondary crop-edit">重新裁切</button></div></div>
+                </div>
+            }
+            <div class="field field-full"><label for="transcript">歷年成績單 *</label><input id="transcript" type="file" accept=".jpg,.jpeg,.png,.pdf" multiple required data-label="歷年成績單" /><small class="field-hint">可選擇多個 PDF 或圖片；電腦版請按住 Ctrl 鍵，再以滑鼠左鍵選取多個檔案。目前尚未提供合併與送出。</small><span id="transcript-error" class="field-error" hidden></span></div>
+            <div class="field field-full"><label for="resume-mode">自傳填寫方式 *</label><select id="resume-mode" required data-label="自傳填寫方式"><option value="file">上傳一個檔案</option><option value="text">填寫三段文字</option></select><span id="resume-mode-error" class="field-error" hidden></span></div>
+            <div class="field field-full" id="resume-file-area"><label for="resume-file">自傳檔案 *</label><input id="resume-file" type="file" accept=".pdf,.jpg,.jpeg,.png" required data-label="自傳檔案" /><span id="resume-file-error" class="field-error" hidden></span></div>
+            <div class="field field-full" id="resume-text-area" hidden>
+                <label for="resume-1">個人優點與特質（簡要敘述） *</label><textarea id="resume-1" disabled data-label="個人優點與特質"></textarea><span id="resume-1-error" class="field-error" hidden></span>
+                <label for="resume-2">個人專長項目獲績優表現（簡要敘述） *</label><textarea id="resume-2" disabled data-label="個人專長項目獲績優表現"></textarea><span id="resume-2-error" class="field-error" hidden></span>
+                <label for="resume-3">其他（選填）</label><textarea id="resume-3" disabled data-label="其他" data-optional="true"></textarea><span id="resume-3-error" class="field-error" hidden></span>
+            </div>
+            <div class="field field-full conditional-resident" hidden><label for="financial">財力證明 *</label><input id="financial" type="file" accept=".pdf,.jpg,.jpeg,.png" disabled data-label="財力證明" /><span id="financial-error" class="field-error" hidden></span></div>
+            <div class="field field-full conditional-resident" hidden><label for="chinese">A2 華語文能力證明 *</label><input id="chinese" type="file" accept=".pdf,.jpg,.jpeg,.png" disabled data-label="A2 華語文能力證明" /><span id="chinese-error" class="field-error" hidden></span></div>
+            <div class="field field-full conditional-foreign" hidden><label for="entry-exit">出入境證明 *</label><input id="entry-exit" type="file" accept=".pdf,.jpg,.jpeg,.png" disabled data-label="出入境證明" /><span id="entry-exit-error" class="field-error" hidden></span></div>
+            <div class="field field-full conditional-foreign" hidden><label for="verified-education">教育部學歷驗證 *</label><input id="verified-education" type="file" accept=".pdf,.jpg,.jpeg,.png" disabled data-label="教育部學歷驗證" /><span id="verified-education-error" class="field-error" hidden></span></div>
+        </div>
+    </fieldset>
+    <fieldset>
+        <legend>切結書</legend>
+        <p>報考資格之認定，本校採先考後審制度。</p>
+        <p>考生所繳交之報名文件，本校僅進行初步審核，錄取報到時才審核報考資格，考生成績雖達錄取標準但因報考資格不符者或學經歷證件如與簡章規定不符者或證明文件有不實、假借、冒用、偽造或變造等情事，則撤銷其錄取資格並由考生自負法律責任；經錄取入學後，仍須取消錄取資格並勒令退學，考生不得異議。</p>
+        <p>請使用滑鼠或手指簽名 *</p>
+        <canvas id="signature" width="800" height="240" aria-label="切結書簽名區"></canvas>
+        <button id="clear-signature" class="button button-secondary" type="button">清除簽名</button>
+        <p id="signature-error" class="field-error" role="alert" hidden>請完成切結書簽名。</p>
+    </fieldset>
     <div class="form-actions">
         <a class="button button-secondary" href="/Agree">返回個資告知</a>
         <button id="check-fields" class="button button-primary" type="submit" disabled>檢查資料</button>
@@ -117,5 +251,5 @@
     <noscript><p class="form-note">請啟用 JavaScript 以檢查欄位。本頁不會儲存或送出資料。</p></noscript>
 </form>
 @section Scripts {
-    <script src="/js/exam.js" defer></script>
+    <script src="/js/exam.js?v=identity-images-1" type="module"></script>
 }

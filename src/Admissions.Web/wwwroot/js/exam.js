@@ -1,16 +1,46 @@
 ﻿"use strict";
 
+import { preferenceErrors } from "./preference-rules.mjs";
+import { classifyIdentifier } from "./identity-rules.mjs";
+import { setupIdCrops } from "./id-crop.mjs";
+
 const applicationForm = document.getElementById("application-form");
-const fields = [...applicationForm.querySelectorAll("input, select")];
+const fields = [...applicationForm.querySelectorAll("input, select, textarea")].filter(field => field.type !== "hidden" && !field.closest(".crop-editor"));
 const summary = document.getElementById("validation-summary");
 const errorList = document.getElementById("validation-errors");
 const status = document.getElementById("form-status");
+const crops = setupIdCrops(() => {
+    revision++;
+    status.hidden = true;
+    if (checkedOnce) {
+        for (const field of [document.getElementById("id-front"), document.getElementById("id-back")]) {
+            validateField(field);
+            showFieldError(field);
+        }
+        updateSummary();
+    }
+});
 const birthDate = document.getElementById("birth-date");
+const identifier = document.getElementById("identifier");
+const identifierStatus = document.getElementById("identifier-status");
+const sex = document.getElementById("sex");
+const educationType = document.getElementById("education-type");
 const citySelect = document.getElementById("city");
 const districtSelect = document.getElementById("district");
 const postalCode = document.getElementById("postal-code");
 const cityHint = document.getElementById("city-hint");
+const qualificationSelect = document.getElementById("qualification");
+const qualificationDetail = document.getElementById("qualification-hint");
+const educationFields = document.getElementById("education-fields");
+const educationInputs = [...educationFields.querySelectorAll("input")];
+const qualificationsRequiringEducation = ["01", "02", "03", "04", "05", "06", "07", "09", "10"];
 let postalData = [];
+let departments = [];
+const preferenceSelects = [...applicationForm.querySelectorAll("[data-preference]")];
+const preferencesHint = document.getElementById("preferences-hint");
+function updateCheckButton() {
+    document.getElementById("check-fields").disabled = postalData.length === 0 || departments.length === 0;
+}
 const today = new Date();
 birthDate.max = [today.getFullYear(), String(today.getMonth() + 1).padStart(2, "0"), String(today.getDate()).padStart(2, "0")].join("-");
 
@@ -19,12 +49,24 @@ function validateField(field) {
     if (!field.willValidate) return true;
     if (field.required && !field.value.trim()) {
         field.setCustomValidity(`請${field.tagName === "SELECT" ? "選擇" : "填寫"}「${field.dataset.label}」。`);
+    } else if (field.id === "id-front" || field.id === "id-back") {
+        if (!crops.isConfirmed(field.id)) field.setCustomValidity("請選擇圖片並確認裁切。");
+    } else if (field === identifier) {
+        const identity = classifyIdentifier(field.value);
+        if (!identity) field.setCustomValidity("證件號碼格式或檢查碼錯誤。" );
+        else if (sex.value && identity.sex !== sex.value) field.setCustomValidity("性別與證件號碼不一致。");
+    } else if (field === educationType && field.value === "foreign" && classifyIdentifier(identifier.value)?.type !== "national") {
+        field.setCustomValidity("國外學歷須使用有效格式的身分證字號。");
+    } else if (field.dataset.preference !== undefined) {
+        field.setCustomValidity(preferenceErrors(preferenceSelects.map(select => select.value), departments.map(item => item.id))[Number(field.dataset.preference)]);
     } else if (field.validity.badInput) {
-        field.setCustomValidity("請輸入有效的日期。");
+        field.setCustomValidity(field.type === "month" ? "請輸入有效的離校年月。" : "請輸入有效的日期。");
     } else if (field.validity.typeMismatch) {
         field.setCustomValidity("請輸入有效的電子郵件格式。");
     } else if (field.validity.rangeOverflow) {
         field.setCustomValidity("出生日期不得晚於今天。");
+    } else if (field.validity.patternMismatch) {
+        field.setCustomValidity("離校年月請使用西元年與月份，例如 2026-06。");
     } else if (field.dataset.phone && field.value.trim() && !/^[+0-9() .-]{6,30}$/.test(field.value.trim())) {
         field.setCustomValidity("電話請填 6 至 30 個字元，可使用數字、空格、+、括號或連字號。");
     }
@@ -63,6 +105,101 @@ function updateSummary() {
 }
 
 let checkedOnce = false;
+function updateDocuments() {
+    const resident = classifyIdentifier(identifier.value)?.type === "resident";
+    document.getElementById("id-front-label").textContent = `${resident ? "居留證" : "身分證"}正面 *`;
+    document.getElementById("id-back-label").textContent = `${resident ? "居留證" : "身分證"}反面 *`;
+    for (const [selector, enabled] of [[".conditional-resident", resident], [".conditional-foreign", educationType.value === "foreign"], ["#resume-file-area", document.getElementById("resume-mode").value === "file"], ["#resume-text-area", document.getElementById("resume-mode").value === "text"]]) {
+        for (const area of document.querySelectorAll(selector)) {
+            area.hidden = !enabled;
+            for (const field of area.querySelectorAll("input, textarea")) {
+                field.disabled = !enabled;
+                field.required = enabled && field.dataset.optional !== "true";
+                if (checkedOnce) { validateField(field); showFieldError(field); }
+            }
+        }
+    }
+    if (checkedOnce) updateSummary();
+}
+function updateIdentity() {
+    const identity = classifyIdentifier(identifier.value);
+    const hasValue = identifier.value.trim().length > 0;
+    identifierStatus.textContent = !hasValue ? "" : identity ? `✓ ${identity.type === "national" ? "身分證" : "居留證"}` : "✕ 無效證件";
+    identifierStatus.className = `identifier-status ${!hasValue ? "" : identity ? "valid" : "invalid"}`;
+    educationType.options[2].disabled = identity?.type !== "national";
+    if (educationType.options[2].disabled && educationType.value === "foreign") educationType.value = "";
+    updateDocuments();
+    if (checkedOnce) {
+        for (const field of [identifier, educationType]) {
+            validateField(field);
+            showFieldError(field);
+        }
+        updateSummary();
+    }
+}
+identifier.addEventListener("input", updateIdentity);
+identifier.addEventListener("change", () => { identifier.value = identifier.value.trim().toUpperCase(); updateIdentity(); });
+sex.addEventListener("change", updateIdentity);
+educationType.addEventListener("change", updateDocuments);
+document.getElementById("resume-mode").addEventListener("change", updateDocuments);
+updateDocuments();
+
+const signature = document.getElementById("signature");
+const signatureContext = signature.getContext("2d");
+let signing = false;
+let signed = false;
+function signaturePoint(event) {
+    const rect = signature.getBoundingClientRect();
+    return [(event.clientX - rect.left) * signature.width / rect.width, (event.clientY - rect.top) * signature.height / rect.height];
+}
+signature.addEventListener("pointerdown", event => {
+    signing = true;
+    signature.setPointerCapture(event.pointerId);
+    signatureContext.beginPath();
+    signatureContext.moveTo(...signaturePoint(event));
+});
+signature.addEventListener("pointermove", event => {
+    if (!signing) return;
+    signatureContext.lineWidth = 3;
+    signatureContext.lineCap = "round";
+    signatureContext.lineTo(...signaturePoint(event));
+    signatureContext.stroke();
+    signed = true;
+    document.getElementById("signature-error").hidden = true;
+    status.hidden = true;
+});
+signature.addEventListener("pointerup", () => { signing = false; });
+signature.addEventListener("pointercancel", () => { signing = false; });
+document.getElementById("clear-signature").addEventListener("click", () => {
+    signatureContext.clearRect(0, 0, signature.width, signature.height);
+    signed = false;
+    status.hidden = true;
+    if (checkedOnce) document.getElementById("signature-error").hidden = false;
+});
+function updateEducationFields() {
+    const required = qualificationsRequiringEducation.includes(qualificationSelect.value);
+    educationFields.hidden = !required;
+    qualificationDetail.textContent = qualificationSelect.value
+        ? qualificationSelect.selectedOptions[0].textContent
+        : "請先選擇報考資格。";
+    for (const field of educationInputs) {
+        field.disabled = !required;
+        field.required = required;
+        if (checkedOnce || !required) {
+            validateField(field);
+            showFieldError(field);
+        }
+    }
+    status.hidden = true;
+    if (checkedOnce) {
+        validateField(qualificationSelect);
+        showFieldError(qualificationSelect);
+        updateSummary();
+    }
+}
+qualificationSelect.addEventListener("change", updateEducationFields);
+updateEducationFields();
+
 function refreshAddressValidation() {
     status.hidden = true;
     if (checkedOnce) {
@@ -105,12 +242,50 @@ async function loadPostalData() {
         postalData = data;
         citySelect.disabled = false;
         cityHint.textContent = "選擇縣市後，再選擇鄉鎮市區。";
-        document.getElementById("check-fields").disabled = false;
+        updateCheckButton();
     } catch {
         citySelect.disabled = true;
         citySelect.replaceChildren(new Option("資料載入失敗", ""));
         cityHint.textContent = "地址資料載入失敗，請重新整理頁面後再試。";
     }
+}
+
+async function loadDepartments() {
+    try {
+        const response = await fetch("/api/departments", { cache: "no-store" });
+        if (!response.ok) throw new Error("Department data unavailable");
+        const data = await response.json();
+        if (!Array.isArray(data) || data.length === 0 ||
+            data.some(item => !item || typeof item.id !== "string" || !item.id.trim() || typeof item.name !== "string" || !item.name.trim()) ||
+            new Set(data.map(item => item.id)).size !== data.length) throw new Error("Invalid department data");
+        departments = data;
+        for (const select of preferenceSelects) {
+            select.replaceChildren(new Option(select.required ? "請選擇系所" : "不選填", ""));
+            for (const item of departments) select.add(new Option(item.name, item.id));
+            select.disabled = false;
+        }
+        preferencesHint.textContent = "以下為本次 Demo 的示範系所，不代表正式招生名額。";
+        updateCheckButton();
+    } catch {
+        for (const select of preferenceSelects) {
+            select.disabled = true;
+            select.replaceChildren(new Option("資料載入失敗", ""));
+        }
+        preferencesHint.textContent = "系所資料載入失敗，請重新整理頁面後再試。";
+    }
+}
+
+for (const select of preferenceSelects) {
+    select.addEventListener("change", () => {
+        status.hidden = true;
+        if (checkedOnce) {
+            for (const field of preferenceSelects) {
+                validateField(field);
+                showFieldError(field);
+            }
+            updateSummary();
+        }
+    });
 }
 
 for (const field of fields) {
@@ -123,22 +298,58 @@ for (const field of fields) {
         }
     });
 }
-applicationForm.addEventListener("submit", event => {
+let revision = 0;
+applicationForm.addEventListener("input", () => { revision++; });
+applicationForm.addEventListener("change", () => { revision++; });
+applicationForm.addEventListener("submit", async event => {
     event.preventDefault();
-    if (postalData.length === 0) return;
+    if (postalData.length === 0 || departments.length === 0) return;
     checkedOnce = true;
     status.hidden = true;
     for (const field of fields) {
         validateField(field);
         showFieldError(field);
     }
-    if (!updateSummary()) {
+    const fieldsValid = updateSummary();
+    document.getElementById("signature-error").hidden = signed;
+    if (!fieldsValid || !signed) {
+        if (fieldsValid) document.getElementById("signature-error").scrollIntoView();
         summary.focus();
         return;
     }
-    status.textContent = "欄位檢查通過。目前尚未提供報名送出，資料未儲存。";
+    const button = document.getElementById("check-fields");
+    const requestRevision = revision;
+    button.disabled = true;
+    status.textContent = "正在檢查資料與證件圖片，請稍候。";
+    status.hidden = false;
+    try {
+        const body = new FormData();
+        // 只傳確認後的裁切圖片；原始證件照片、其他附件與簽名不在本批上傳。
+        for (const field of fields) if (!field.disabled && field.type !== "file") body.append(field.id, field.value);
+        for (const id of ["id-front", "id-back"]) body.append(id, await crops.getFile(id));
+        body.append("flow", document.getElementById("flow").value);
+        body.append("__RequestVerificationToken", applicationForm.querySelector('[name="__RequestVerificationToken"]').value);
+        const response = await fetch("/Exam?handler=Check", { method: "POST", body });
+        if (response.status === 413) throw new Error("圖片總大小超過限制，請縮小圖片後重試。");
+        const result = await response.json();
+        if (revision !== requestRevision) {
+            status.textContent = "資料已變更，請重新檢查。";
+        } else {
+            status.textContent = result.message ?? "後端檢查失敗，請重新整理後重試。";
+            for (const [id, message] of Object.entries(result.errors ?? {})) {
+                const field = fields.find(item => item.id === id);
+                if (field) { field.setCustomValidity(message); showFieldError(field); }
+            }
+            if (!updateSummary()) summary.focus();
+        }
+    } catch (error) {
+        status.textContent = error.message === "圖片總大小超過限制，請縮小圖片後重試。" ? error.message : "後端檢查未完成，資料未儲存，請稍後重試。";
+    } finally {
+        button.disabled = false;
+    }
     status.hidden = false;
     status.focus();
 });
 applicationForm.noValidate = true;
 loadPostalData();
+loadDepartments();
