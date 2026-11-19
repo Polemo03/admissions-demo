@@ -1,5 +1,7 @@
 ﻿using Microsoft.AspNetCore.DataProtection;
 
+using Microsoft.AspNetCore.StaticFiles;
+
 var builder = WebApplication.CreateBuilder(args);
 builder.Services.AddRazorPages();
 builder.Services.AddDistributedMemoryCache();
@@ -35,7 +37,11 @@ builder.Services.AddDataProtection()
     .SetApplicationName("Personal.Admissions");
 
 var app = builder.Build();
-app.UseStaticFiles();
+// PDF.js 的中文字碼及標準字型資源須由本機靜態檔案服務提供。
+var staticContentTypes = new FileExtensionContentTypeProvider();
+staticContentTypes.Mappings[".bcmap"] = "application/octet-stream";
+staticContentTypes.Mappings[".pfb"] = "application/octet-stream";
+app.UseStaticFiles(new StaticFileOptions { ContentTypeProvider = staticContentTypes });
 app.UseSession();
 app.MapRazorPages();
 // 只讀取伺服器設定的招生學期；學生不能自行指定其他學期。

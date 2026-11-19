@@ -6,8 +6,8 @@ using Npgsql;
 
 namespace Admissions.Web.Pages;
 
-[RequestSizeLimit(51 * 1024 * 1024)]
-[RequestFormLimits(MultipartBodyLengthLimit = 10 * 1024 * 1024 + 65536, ValueLengthLimit = 262144, ValueCountLimit = 128)]
+[RequestSizeLimit(101 * 1024 * 1024)]
+[RequestFormLimits(MultipartBodyLengthLimit = 25 * 1024 * 1024 + 65536, ValueLengthLimit = 262144, ValueCountLimit = 128)]
 public class ExamModel(IConfiguration config, IWebHostEnvironment environment, NpgsqlDataSource database, ILogger<ExamModel> logger) : PageModel
 {
     public string Flow { get; private set; } = "";

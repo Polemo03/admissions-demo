@@ -6,7 +6,8 @@ namespace Admissions.Web.Registration;
 
 public static class AttachmentValidator
 {
-    public const long MaxTotalBytes = 50 * 1024 * 1024;
+    public const long MaxTotalBytes = 100 * 1024 * 1024;
+    public const long MaxTranscriptBytes = 25 * 1024 * 1024;
     public const int MaxTranscripts = 10;
     public const int MaxPdfPages = 50;
 
@@ -15,7 +16,7 @@ public static class AttachmentValidator
         var errors = new Dictionary<string, string>();
         if (form.Files.Sum(file => file.Length) > MaxTotalBytes)
         {
-            errors["transcript"] = "所有附件合計不得超過 50 MB（含裁切後的證件圖片）。";
+            errors["transcript"] = "所有附件合計不得超過 100 MB（含裁切後的證件圖片）。";
             return errors;
         }
 
@@ -56,8 +57,9 @@ public static class AttachmentValidator
                 cancellationToken.ThrowIfCancellationRequested();
                 var file = files[index];
                 string? error;
-                if (file.Length == 0 || file.Length > IdentityImageValidator.MaxFileBytes)
-                    error = "檔案不得為空，且單檔不得超過 10 MB。";
+                var maximumBytes = field == "transcript" ? MaxTranscriptBytes : IdentityImageValidator.MaxFileBytes;
+                if (file.Length == 0 || file.Length > maximumBytes)
+                    error = $"檔案不得為空，且單檔不得超過 {maximumBytes / 1024 / 1024} MB。";
                 else
                 {
                     using var stream = file.OpenReadStream();

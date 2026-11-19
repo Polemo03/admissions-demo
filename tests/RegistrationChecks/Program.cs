@@ -96,7 +96,9 @@ Check((await Attachments(data, File("transcript", png), File("resume-file", png)
 Check((await Attachments(textResume, File("transcript", png), File("resume-file", pdf))).ContainsKey("resume-file"), "文字自傳模式夾帶舊自傳檔案未拒絕。");
 Check((await Attachments(textResume, File("transcript", png), File("financial", png))).ContainsKey("financial"), "本國籍國內學歷夾帶不需的附件未拒絕。");
 Check((await Attachments(textResume, File("transcript", png), File("unknown", png))).ContainsKey("transcript"), "未知附件欄位未拒絕。");
-Check((await Attachments(textResume, File("transcript", png, IdentityImageValidator.MaxFileBytes + 1))).ContainsKey("transcript"), "一般附件單檔超過 10 MB 未拒絕。");
+Check((await Attachments(textResume, File("transcript", png, AttachmentValidator.MaxTranscriptBytes))).Count == 0, "成績單 25 MB 邊界被誤拒。");
+Check((await Attachments(textResume, File("transcript", png, AttachmentValidator.MaxTranscriptBytes + 1))).ContainsKey("transcript"), "成績單單檔超過 25 MB 未拒絕。");
+Check((await Attachments(data, File("transcript", png), File("resume-file", png, IdentityImageValidator.MaxFileBytes + 1))).ContainsKey("resume-file"), "其他附件超過 10 MB 未拒絕。");
 Check((await Attachments(textResume, File("transcript", png, AttachmentValidator.MaxTotalBytes))).ContainsKey("transcript"), "含證件的附件總大小限制未生效。");
 var residentData = new Dictionary<string, string>(textResume) { ["identifier"] = "A800000014" };
 var residentMissing = await Attachments(residentData, File("transcript", png));
@@ -108,11 +110,25 @@ Check(foreignMissing.ContainsKey("entry-exit") && foreignMissing.ContainsKey("ve
 Check((await Attachments(foreignData, File("transcript", pdf), File("entry-exit", png), File("verified-education", pdf))).Count == 0, "國外學歷附件完整仍未通過。");
 Console.WriteLine("其餘附件測試通過：混合格式、必填條件、數量、PDF 解析與頁數、圖片尺寸、單檔與總大小。");
 
-if (args.Length > 0)
+// 產生不含個資的固定樣本，供瀏覽器重現縮圖、分次選檔及排序操作。
+if (args.Length == 2 && args[0] == "--preview-fixtures")
+{
+    Directory.CreateDirectory(args[1]);
+    var builder = new PdfDocumentBuilder();
+    var font = builder.AddStandard14Font(UglyToad.PdfPig.Fonts.Standard14Fonts.Standard14Font.Helvetica);
+    for (var i = 1; i <= 2; i++)
+        builder.AddPage(PageSize.A4).AddText($"DEMO TRANSCRIPT - PAGE {i}", 20, new UglyToad.PdfPig.Core.PdfPoint(40, 760), font);
+    System.IO.File.WriteAllBytes(Path.Combine(args[1], "demo-transcript.pdf"), builder.Build());
+    System.IO.File.WriteAllBytes(Path.Combine(args[1], "demo-transcript.png"), Picture(SKEncodedImageFormat.Png, 600, 850));
+    Console.WriteLine("預覽樣本已產生。");
+}
+else if (args.Length > 0)
 {
     using var client = new HttpClient(new HttpClientHandler { CookieContainer=new CookieContainer(), AllowAutoRedirect=false }) { BaseAddress=new Uri(args[0]) };
     // 先讓伺服器檢查請求長度，避免大檔在尚未傳完時被斷線而讀不到 413 回應。
     client.DefaultRequestHeaders.ExpectContinue = true;
+    foreach (var asset in new[] { "/vendor/pdfjs/pdf.mjs", "/vendor/pdfjs/pdf.worker.mjs", "/vendor/pdfjs/cmaps/78-EUC-H.bcmap", "/vendor/pdfjs/standard_fonts/FoxitDingbats.pfb" })
+        Check((await client.GetAsync(asset)).StatusCode == HttpStatusCode.OK, "PDF 縮圖的本機資源無法讀取：" + asset);
     Check((await client.GetAsync("/Exam")).StatusCode == HttpStatusCode.Redirect,"可略過同意進入 Exam。");
     string Token(string html) => WebUtility.HtmlDecode(Regex.Match(html,"name=\"__RequestVerificationToken\"[^>]*value=\"([^\"]+)\"").Groups[1].Value);
     var agree = await client.GetStringAsync("/Agree");
@@ -137,13 +153,17 @@ if (args.Length > 0)
     }
     var valid = await PostImages(("id-front", png), ("id-back", jpeg));
     Check(valid.StatusCode == HttpStatusCode.OK, "有效後端請求失敗："+await valid.Content.ReadAsStringAsync());
+    var largeTranscript = new byte[11 * 1024 * 1024];
+    png.CopyTo(largeTranscript, 0);
+    Check((await PostImages(("id-front", png), ("id-back", png), ("transcript", largeTranscript))).StatusCode == HttpStatusCode.OK, "HTTP 成績單超過舊 10 MB 限制仍被拒絕。");
     Check((await PostImages(("id-front", png))).StatusCode == HttpStatusCode.UnprocessableEntity, "HTTP 缺反面未拒絕。");
     var invalidImage = await PostImages(("id-front", System.Text.Encoding.UTF8.GetBytes("fake jpg")), ("id-back", png));
     Check(invalidImage.StatusCode == HttpStatusCode.UnprocessableEntity && (await invalidImage.Content.ReadAsStringAsync()).Contains("id-front"), "HTTP 偽裝圖片未回傳欄位錯誤。");
     Check((await PostImages(("id-front", png), ("id-front", png), ("id-back", png))).StatusCode == HttpStatusCode.UnprocessableEntity, "HTTP 正面欄位夾帶兩個檔案未拒絕。");
     Check((await PostImages(("id-front", png), ("id-back", png), ("unknown", png))).StatusCode == HttpStatusCode.UnprocessableEntity, "HTTP 未知附件欄位未拒絕。");
-    var badTranscript = await PostImages(("id-front", png), ("id-back", png), ("transcript", "%PDF-1.4 broken"u8.ToArray()));
-    Check(badTranscript.StatusCode == HttpStatusCode.UnprocessableEntity && (await badTranscript.Content.ReadAsStringAsync()).Contains("transcript"), "HTTP PDF 解析錯誤未回傳成績單欄位。");
+    var badTranscript = await PostImages(("id-front", png), ("id-back", png), ("transcript", png), ("transcript", "%PDF-1.4 broken"u8.ToArray()));
+    using var badTranscriptResult = JsonDocument.Parse(await badTranscript.Content.ReadAsStringAsync());
+    Check(badTranscript.StatusCode == HttpStatusCode.UnprocessableEntity && badTranscriptResult.RootElement.GetProperty("errors").GetProperty("transcript").GetString()!.StartsWith("第 2 份"), "HTTP 成績單未依收到的順序檢查或未指出第二份錯誤。");
     body["identifier"] = "A800000014";
     var missingResidentProof = await PostImages(("id-front", png), ("id-back", png));
     Check(missingResidentProof.StatusCode == HttpStatusCode.UnprocessableEntity && (await missingResidentProof.Content.ReadAsStringAsync()).Contains("financial"), "HTTP 居留證缺件未回傳欄位錯誤。");
@@ -154,7 +174,7 @@ if (args.Length > 0)
     Check((await PostImages(("id-front", png), ("id-back", png), ("entry-exit", pdf), ("verified-education", png))).StatusCode == HttpStatusCode.OK, "HTTP 國外學歷完整附件未通過。");
     body["education-type"] = "domestic";
     Check((await PostImages(("id-front", new byte[IdentityImageValidator.MaxFileBytes + 1]), ("id-back", png))).StatusCode == HttpStatusCode.UnprocessableEntity, "HTTP 超過單檔限制未拒絕。");
-    var oversizedRequest = await PostImages(("id-front", new byte[52 * 1024 * 1024]), ("id-back", png));
+    var oversizedRequest = await PostImages(("id-front", new byte[102 * 1024 * 1024]), ("id-back", png));
     // Razor Pages 防偽驗證會先讀取表單；超限可能由該層轉成 400，或由伺服器直接回 413。
     Check(oversizedRequest.StatusCode is HttpStatusCode.BadRequest or HttpStatusCode.RequestEntityTooLarge, "HTTP 總請求未拒絕，狀態：" + oversizedRequest.StatusCode);
     body["preference-1"]="OTHER";

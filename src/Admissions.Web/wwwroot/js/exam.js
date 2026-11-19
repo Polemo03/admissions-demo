@@ -3,12 +3,14 @@
 import { preferenceErrors } from "./preference-rules.mjs";
 import { classifyIdentifier } from "./identity-rules.mjs";
 import { setupIdCrops } from "./id-crop.mjs";
+import { setupTranscriptPreviews } from "./transcript-previews.mjs";
 
 const applicationForm = document.getElementById("application-form");
 const fields = [...applicationForm.querySelectorAll("input, select, textarea")].filter(field => field.type !== "hidden" && !field.closest(".crop-editor"));
 const summary = document.getElementById("validation-summary");
 const errorList = document.getElementById("validation-errors");
 const status = document.getElementById("form-status");
+setupTranscriptPreviews(document.getElementById("transcript"), document.getElementById("transcript-previews"), document.getElementById("transcript-count"));
 const crops = setupIdCrops(() => {
     revision++;
     status.hidden = true;
@@ -53,7 +55,10 @@ function validateField(field) {
         if (!crops.isConfirmed(field.id)) field.setCustomValidity("請選擇圖片並確認裁切。");
     } else if (field.type === "file") {
         if (field.id === "transcript" && field.files.length > 10) field.setCustomValidity("歷年成績單最多 10 份。");
-        else if ([...field.files].some(file => file.size === 0 || file.size > 10 * 1024 * 1024)) field.setCustomValidity("檔案不得為空，且單檔不得超過 10 MB。");
+        else {
+            const maximum = field.id === "transcript" ? 25 : 10;
+            if ([...field.files].some(file => file.size === 0 || file.size > maximum * 1024 * 1024)) field.setCustomValidity(`檔案不得為空，且單檔不得超過 ${maximum} MB。`);
+        }
     } else if (field === identifier) {
         const identity = classifyIdentifier(field.value);
         if (!identity) field.setCustomValidity("證件號碼格式或檢查碼錯誤。" );
@@ -334,9 +339,9 @@ applicationForm.addEventListener("submit", async event => {
             if (field.disabled || field.type !== "file" || ["id-front", "id-back"].includes(field.id)) continue;
             for (const file of field.files) body.append(field.id, file);
         }
-        if ([...body.values()].filter(value => value instanceof Blob).reduce((sum, file) => sum + file.size, 0) > 50 * 1024 * 1024) {
+        if ([...body.values()].filter(value => value instanceof Blob).reduce((sum, file) => sum + file.size, 0) > 100 * 1024 * 1024) {
             const field = document.getElementById("transcript");
-            field.setCustomValidity("所有附件合計不得超過 50 MB（含裁切後的證件圖片）。");
+            field.setCustomValidity("所有附件合計不得超過 100 MB（含裁切後的證件圖片）。");
             showFieldError(field);
             updateSummary();
             summary.focus();
@@ -346,7 +351,7 @@ applicationForm.addEventListener("submit", async event => {
         body.append("flow", document.getElementById("flow").value);
         body.append("__RequestVerificationToken", applicationForm.querySelector('[name="__RequestVerificationToken"]').value);
         const response = await fetch("/Exam?handler=Check", { method: "POST", body });
-        if (response.status === 413 || response.status === 400) throw new Error("附件大小或送出格式不符限制；請確認單檔不超過 10 MB、合計不超過 50 MB，必要時重新整理後重試。");
+        if (response.status === 413 || response.status === 400) throw new Error("附件大小或送出格式不符限制；成績單單檔限 25 MB、其他附件單檔限 10 MB、合計限 100 MB，必要時重新整理後重試。");
         const result = await response.json();
         if (revision !== requestRevision) {
             status.textContent = "資料已變更，請重新檢查。";
