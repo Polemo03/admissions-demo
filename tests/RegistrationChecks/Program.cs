@@ -109,6 +109,7 @@ var foreignMissing = await Attachments(foreignData, File("transcript", png));
 Check(foreignMissing.ContainsKey("entry-exit") && foreignMissing.ContainsKey("verified-education"), "國外學歷的出入境及學歷驗證缺件未拒絕。");
 Check((await Attachments(foreignData, File("transcript", pdf), File("entry-exit", png), File("verified-education", pdf))).Count == 0, "國外學歷附件完整仍未通過。");
 Console.WriteLine("其餘附件測試通過：混合格式、必填條件、數量、PDF 解析與頁數、圖片尺寸、單檔與總大小。");
+await TranscriptMergeChecks.RunAsync(args.Length == 2 && args[0] == "--preview-fixtures" ? args[1] : null);
 
 // 產生不含個資的固定樣本，供瀏覽器重現縮圖、分次選檔及排序操作。
 if (args.Length == 2 && args[0] == "--preview-fixtures")
@@ -152,7 +153,12 @@ else if (args.Length > 0)
         return await client.PostAsync("/Exam?handler=Check", content);
     }
     var valid = await PostImages(("id-front", png), ("id-back", jpeg));
-    Check(valid.StatusCode == HttpStatusCode.OK, "有效後端請求失敗："+await valid.Content.ReadAsStringAsync());
+    Check(valid.StatusCode == HttpStatusCode.OK && valid.Content.Headers.ContentType?.MediaType == "application/pdf", "有效請求未回傳合併 PDF。");
+    using (var merged = UglyToad.PdfPig.PdfDocument.Open(await valid.Content.ReadAsByteArrayAsync()))
+        Check(merged.NumberOfPages == 2 && valid.Headers.GetValues("X-Transcript-Pages").Single() == "2", "HTTP 合併頁數錯誤。");
+    var ordered = await PostImages(("id-front", png), ("id-back", png), ("transcript", jpeg));
+    using (var merged = UglyToad.PdfPig.PdfDocument.Open(await ordered.Content.ReadAsByteArrayAsync()))
+        Check(merged.NumberOfPages == 3 && merged.GetPage(1).GetImages().Count() == 1, "HTTP 未依成績單收到順序合併。");
     var largeTranscript = new byte[11 * 1024 * 1024];
     png.CopyTo(largeTranscript, 0);
     Check((await PostImages(("id-front", png), ("id-back", png), ("transcript", largeTranscript))).StatusCode == HttpStatusCode.OK, "HTTP 成績單超過舊 10 MB 限制仍被拒絕。");

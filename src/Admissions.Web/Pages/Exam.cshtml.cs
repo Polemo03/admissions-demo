@@ -47,12 +47,22 @@ public class ExamModel(IConfiguration config, IWebHostEnvironment environment, N
             var data = form.ToDictionary(pair => pair.Key, pair => pair.Value.ToString());
             var today = DateOnly.FromDateTime(TimeZoneInfo.ConvertTimeBySystemTimeZoneId(DateTimeOffset.UtcNow, "Asia/Taipei").DateTime);
             var errors = RegistrationValidator.Validate(data, departments, addresses, today);
-            return new JsonResult(new { errors, message = errors.Count == 0 ? "後端文字欄位與附件檢查通過；成績單尚未合併、簽名尚未送至後端驗證，報名資料未儲存。" : "請修正後端檢查發現的欄位。" }) { StatusCode = errors.Count == 0 ? 200 : 422 };
+            if (errors.Count > 0)
+                return new JsonResult(new { errors, message = "請修正後端檢查發現的欄位。" }) { StatusCode = 422 };
+            // 完整檢查通過才合併；直接回傳 PDF，這一批不寫入永久儲存或報名資料表。
+            var merged = await TranscriptPdfMerger.MergeAsync(form.Files.GetFiles("transcript"), cancellationToken);
+            Response.Headers.CacheControl = "no-store";
+            Response.Headers["X-Transcript-Pages"] = merged.PageCount.ToString(System.Globalization.CultureInfo.InvariantCulture);
+            return File(merged.Content, "application/pdf", "transcript.pdf");
         }
         catch (NpgsqlException ex)
         {
             logger.LogError(ex, "後端報名檢查無法讀取系所");
             return new JsonResult(new { message = "資料庫暫時無法使用，請稍後重試。" }) { StatusCode = 503 };
+        }
+        catch (InvalidDataException ex)
+        {
+            return new JsonResult(new { errors = new Dictionary<string, string> { ["transcript"] = ex.Message }, message = "成績單合併未完成，資料未儲存。" }) { StatusCode = 422 };
         }
     }
 }

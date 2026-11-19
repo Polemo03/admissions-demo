@@ -224,10 +224,11 @@
             <div class="field field-full">
                 <label for="transcript">歷年成績單 *</label>
                 <input id="transcript" type="file" accept=".jpg,.jpeg,.png,.pdf" multiple required data-label="歷年成績單" aria-describedby="transcript-hint transcript-count transcript-error" />
-                <small id="transcript-hint" class="field-hint">可分次加入，共 1 至 10 個 PDF 或圖片。電腦版按住 Ctrl 鍵，再以滑鼠左鍵選取多個檔案。使用下方「上移／下移」確認整份檔案順序；PDF 縮圖顯示第一頁，內頁順序不變。縮圖不會取代或壓縮原檔，目前尚未合併 PDF。</small>
+                <small id="transcript-hint" class="field-hint">可分次加入，共 1 至 10 個 PDF 或圖片。電腦版按住 Ctrl 鍵，再以滑鼠左鍵選取多個檔案。使用下方「上移／下移」確認整份檔案順序；PDF 縮圖顯示第一頁，內頁順序不變。資料檢查通過後，依此順序合併 PDF；圖片會完整等比例放入 A4 頁面，不裁切或主動降低原始像素。</small>
                 <span id="transcript-error" class="field-error" hidden></span>
                 <p id="transcript-count" class="field-hint" aria-live="polite">尚未選擇成績單。</p>
                 <ol id="transcript-previews" class="transcript-previews" aria-label="成績單檔案順序"></ol>
+                <a id="merged-transcript" class="button button-secondary" download="transcript.pdf" hidden>下載合併成績單</a>
             </div>
             <div class="field field-full"><label for="resume-mode">自傳填寫方式 *</label><select id="resume-mode" required data-label="自傳填寫方式"><option value="file">上傳一個檔案</option><option value="text">填寫三段文字</option></select><span id="resume-mode-error" class="field-error" hidden></span></div>
             <div class="field field-full" id="resume-file-area"><label for="resume-file">自傳檔案 *</label><input id="resume-file" type="file" accept=".pdf,.jpg,.jpeg,.png" required data-label="自傳檔案" /><span id="resume-file-error" class="field-error" hidden></span></div>
@@ -259,5 +260,5 @@
     <noscript><p class="form-note">請啟用 JavaScript 以檢查欄位。本頁不會儲存或送出資料。</p></noscript>
 </form>
 @section Scripts {
-    <script src="/js/exam.js?v=transcript-previews-1" type="module"></script>
+    <script src="/js/exam.js?v=transcript-merge-1" type="module"></script>
 }

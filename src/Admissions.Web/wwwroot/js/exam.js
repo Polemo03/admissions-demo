@@ -10,9 +10,18 @@ const fields = [...applicationForm.querySelectorAll("input, select, textarea")].
 const summary = document.getElementById("validation-summary");
 const errorList = document.getElementById("validation-errors");
 const status = document.getElementById("form-status");
+const mergedTranscript = document.getElementById("merged-transcript");
+let mergedTranscriptUrl = null;
+function clearMergedTranscript() {
+    if (mergedTranscriptUrl) URL.revokeObjectURL(mergedTranscriptUrl);
+    mergedTranscriptUrl = null;
+    mergedTranscript.hidden = true;
+    mergedTranscript.removeAttribute("href");
+}
 setupTranscriptPreviews(document.getElementById("transcript"), document.getElementById("transcript-previews"), document.getElementById("transcript-count"));
 const crops = setupIdCrops(() => {
     revision++;
+    clearMergedTranscript();
     status.hidden = true;
     if (checkedOnce) {
         for (const field of [document.getElementById("id-front"), document.getElementById("id-back")]) {
@@ -307,12 +316,13 @@ for (const field of fields) {
     });
 }
 let revision = 0;
-applicationForm.addEventListener("input", () => { revision++; });
-applicationForm.addEventListener("change", () => { revision++; });
+applicationForm.addEventListener("input", () => { revision++; clearMergedTranscript(); });
+applicationForm.addEventListener("change", () => { revision++; clearMergedTranscript(); });
 applicationForm.addEventListener("submit", async event => {
     event.preventDefault();
     if (postalData.length === 0 || departments.length === 0) return;
     checkedOnce = true;
+    clearMergedTranscript();
     status.hidden = true;
     for (const field of fields) {
         validateField(field);
@@ -352,10 +362,19 @@ applicationForm.addEventListener("submit", async event => {
         body.append("__RequestVerificationToken", applicationForm.querySelector('[name="__RequestVerificationToken"]').value);
         const response = await fetch("/Exam?handler=Check", { method: "POST", body });
         if (response.status === 413 || response.status === 400) throw new Error("附件大小或送出格式不符限制；成績單單檔限 25 MB、其他附件單檔限 10 MB、合計限 100 MB，必要時重新整理後重試。");
-        const result = await response.json();
+        // 成功時接收 PDF 二進位內容，錯誤時仍沿用 JSON 欄位錯誤，避免把大 PDF 轉成 Base64。
+        const result = response.ok && response.headers.get("Content-Type")?.startsWith("application/pdf")
+            ? { pdf: await response.blob(), pages: response.headers.get("X-Transcript-Pages"), message: "資料與附件檢查通過，成績單已合併，可於成績單區下載確認；簽名尚未送至後端驗證，報名資料未儲存。" }
+            : await response.json();
         if (revision !== requestRevision) {
             status.textContent = "資料已變更，請重新檢查。";
         } else {
+            if (result.pdf) {
+                mergedTranscriptUrl = URL.createObjectURL(result.pdf);
+                mergedTranscript.href = mergedTranscriptUrl;
+                mergedTranscript.textContent = `下載合併成績單（${result.pages} 頁）`;
+                mergedTranscript.hidden = false;
+            }
             status.textContent = result.message ?? "後端檢查失敗，請重新整理後重試。";
             for (const [id, message] of Object.entries(result.errors ?? {})) {
                 const field = fields.find(item => item.id === id);
