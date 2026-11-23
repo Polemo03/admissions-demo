@@ -51,7 +51,22 @@ byte[] Picture(SKEncodedImageFormat format, int width = 40, int height = 25)
 }
 var png = Picture(SKEncodedImageFormat.Png);
 var jpeg = Picture(SKEncodedImageFormat.Jpeg);
+byte[] SignatureSample(bool signed)
+{
+    using var bitmap = new SKBitmap(SignatureValidator.Width, SignatureValidator.Height);
+    bitmap.Erase(SKColors.Transparent);
+    using var canvas = new SKCanvas(bitmap);
+    using var ink = new SKPaint { Color = SKColors.Black, StrokeWidth = 3 };
+    if (signed) canvas.DrawLine(80, 120, 250, 160, ink);
+    using var image = SKImage.FromBitmap(bitmap);
+    using var encoded = image.Encode(SKEncodedImageFormat.Png, 100);
+    return encoded.ToArray();
+}
+var signedPng = SignatureSample(true);
+var blankSignature = SignatureSample(false);
 IFormFile File(string name, byte[] bytes, long? length = null) => new FormFile(new MemoryStream(bytes), 0, length ?? bytes.Length, name, "renamed.jpg") { Headers = new HeaderDictionary(), ContentType = "image/jpeg" };
+var validSignatureError = await SignatureValidator.ValidateAsync([File("signature", signedPng)], CancellationToken.None);
+Check(validSignatureError is null, $"可見的 PNG 簽名未通過：{validSignatureError}");
 async Task<Dictionary<string, string>> Images(params IFormFile[] files)
 {
     var collection = new FormFileCollection();
@@ -64,8 +79,8 @@ Check((await Images(File("id-front", png))).ContainsKey("id-back"), "缺少反�
 Check((await Images(File("id-front", png), File("id-front", png), File("id-back", png))).ContainsKey("id-front"), "正面欄位夾帶兩個檔案未拒絕。");
 foreach (var invalid in new[] { Array.Empty<byte>(), System.Text.Encoding.UTF8.GetBytes("not an image"), png[..24], jpeg[..(jpeg.Length / 2)], Picture(SKEncodedImageFormat.Png, 1601, 1), Picture(SKEncodedImageFormat.Webp) })
     Check((await Images(File("id-front", invalid), File("id-back", png))).ContainsKey("id-front"), "無效、截斷、過大尺寸或非 JPG/PNG 未拒絕。");
-Check((await Images(File("id-front", png, IdentityImageValidator.MaxFileBytes + 1), File("id-back", png))).ContainsKey("id-front"), "超過 10 MB 未拒絕。");
-Check((await Images(File("id-front", png, IdentityImageValidator.MaxFileBytes), File("id-back", png))).Count == 0, "10 MB 邊界被誤拒。");
+Check((await Images(File("id-front", png, IdentityImageValidator.MaxFileBytes + 1), File("id-back", png))).ContainsKey("id-front"), "超過 8 MB 未拒絕。");
+Check((await Images(File("id-front", png, IdentityImageValidator.MaxFileBytes), File("id-back", png))).Count == 0, "8 MB 邊界被誤拒。");
 Console.WriteLine("證件圖片測試通過：PNG/JPEG、缺件、同欄位多檔、空檔、非圖片內容、檔案資料不完整、尺寸與大小限制。");
 
 byte[] Pdf(int pages)
@@ -77,7 +92,7 @@ byte[] Pdf(int pages)
 var pdf = Pdf(2);
 async Task<Dictionary<string, string>> Attachments(Dictionary<string, string> values, params IFormFile[] documents)
 {
-    var files = new FormFileCollection { File("id-front", png), File("id-back", jpeg) };
+    var files = new FormFileCollection { File("id-front", png), File("id-back", jpeg), File("signature", signedPng) };
     foreach (var file in documents) files.Add(file);
     return await AttachmentValidator.ValidateAsync(new FormCollection(values.ToDictionary(pair => pair.Key, pair => new Microsoft.Extensions.Primitives.StringValues(pair.Value)), files), CancellationToken.None);
 }
@@ -86,7 +101,7 @@ Check((await Attachments(data, File("transcript", pdf), File("transcript", png),
 Check((await Attachments(textResume, File("transcript", jpeg))).Count == 0, "文字自傳不應要求自傳檔案。");
 Check((await Attachments(data, File("transcript", png))).ContainsKey("resume-file"), "檔案自傳缺件未拒絕。");
 Check((await Attachments(textResume)).ContainsKey("transcript"), "缺少成績單未拒絕。");
-Check((await Attachments(textResume, Enumerable.Range(0, 11).Select(_ => File("transcript", png)).ToArray())).ContainsKey("transcript"), "超過 10 份成績單未拒絕。");
+Check((await Attachments(textResume, Enumerable.Range(0, AttachmentValidator.MaxTranscripts + 1).Select(_ => File("transcript", png)).ToArray())).ContainsKey("transcript"), "超過 6 份成績單未拒絕。");
 var badSecond = await Attachments(textResume, File("transcript", pdf), File("transcript", "%PDF-1.4 broken"u8.ToArray()));
 Check(badSecond.TryGetValue("transcript", out var secondError) && secondError.StartsWith("第 2 份"), "未指出損壞的第二份成績單。");
 foreach (var invalid in new[] { Array.Empty<byte>(), "not a PDF or image"u8.ToArray(), Pdf(51), Picture(SKEncodedImageFormat.Png, 6001, 1), Picture(SKEncodedImageFormat.Webp) })
@@ -96,9 +111,10 @@ Check((await Attachments(data, File("transcript", png), File("resume-file", png)
 Check((await Attachments(textResume, File("transcript", png), File("resume-file", pdf))).ContainsKey("resume-file"), "文字自傳模式夾帶舊自傳檔案未拒絕。");
 Check((await Attachments(textResume, File("transcript", png), File("financial", png))).ContainsKey("financial"), "本國籍國內學歷夾帶不需的附件未拒絕。");
 Check((await Attachments(textResume, File("transcript", png), File("unknown", png))).ContainsKey("transcript"), "未知附件欄位未拒絕。");
-Check((await Attachments(textResume, File("transcript", png, AttachmentValidator.MaxTranscriptBytes))).Count == 0, "成績單 25 MB 邊界被誤拒。");
-Check((await Attachments(textResume, File("transcript", png, AttachmentValidator.MaxTranscriptBytes + 1))).ContainsKey("transcript"), "成績單單檔超過 25 MB 未拒絕。");
-Check((await Attachments(data, File("transcript", png), File("resume-file", png, IdentityImageValidator.MaxFileBytes + 1))).ContainsKey("resume-file"), "其他附件超過 10 MB 未拒絕。");
+Check((await Attachments(textResume, File("transcript", png, AttachmentValidator.MaxTranscriptBytes))).Count == 0, "成績單 10 MB 邊界被誤拒。");
+Check((await Attachments(textResume, File("transcript", png, AttachmentValidator.MaxTranscriptBytes + 1))).ContainsKey("transcript"), "成績單單檔超過 10 MB 未拒絕。");
+Check((await Attachments(data, File("transcript", png), File("resume-file", png, 20L * 1024 * 1024))).Count == 0, "自傳／履歷 20 MB 邊界被誤拒。");
+Check((await Attachments(data, File("transcript", png), File("resume-file", png, 20L * 1024 * 1024 + 1))).ContainsKey("resume-file"), "自傳／履歷超過 20 MB 未拒絕。");
 Check((await Attachments(textResume, File("transcript", png, AttachmentValidator.MaxTotalBytes))).ContainsKey("transcript"), "含證件的附件總大小限制未生效。");
 var residentData = new Dictionary<string, string>(textResume) { ["identifier"] = "A800000014" };
 var residentMissing = await Attachments(residentData, File("transcript", png));
@@ -144,24 +160,45 @@ else if (args.Length > 0)
     var flow = target.Split("flow=")[1];
     var exam = await client.GetStringAsync(target);
     var body = new Dictionary<string,string>(data) { ["flow"]=flow,["__RequestVerificationToken"]=Token(exam) };
-    async Task<HttpResponseMessage> PostImages(params (string Name, byte[] Bytes)[] files)
+    Task<HttpResponseMessage> PostImages(params (string Name, byte[] Bytes)[] files)
+        => PostWithSignature(signedPng, files);
+    Task<HttpResponseMessage> PostWithSignature(byte[]? signature, params (string Name, byte[] Bytes)[] files)
+        => PostApplication("Check", signature, files);
+    async Task<HttpResponseMessage> PostApplication(string handler, byte[]? signature, params (string Name, byte[] Bytes)[] files)
     {
         using var content = new MultipartFormDataContent();
         foreach (var pair in body) content.Add(new StringContent(pair.Value), pair.Key);
-        foreach (var file in files.Concat(new[] { (Name: "transcript", Bytes: pdf), (Name: "resume-file", Bytes: png) }))
+        foreach (var file in files.Append((Name: "transcript", Bytes: pdf)))
             content.Add(new ByteArrayContent(file.Bytes), file.Name, "demo.bin");
-        return await client.PostAsync("/Exam?handler=Check", content);
+        if (signature is not null)
+            content.Add(new ByteArrayContent(signature), "signature", "signature.png");
+        if (!files.Any(file => file.Name == "resume-file"))
+            content.Add(new ByteArrayContent(png), "resume-file", "demo.bin");
+        return await client.PostAsync($"/Exam?handler={handler}", content);
     }
     var valid = await PostImages(("id-front", png), ("id-back", jpeg));
     Check(valid.StatusCode == HttpStatusCode.OK && valid.Content.Headers.ContentType?.MediaType == "application/pdf", "有效請求未回傳合併 PDF。");
     using (var merged = UglyToad.PdfPig.PdfDocument.Open(await valid.Content.ReadAsByteArrayAsync()))
         Check(merged.NumberOfPages == 2 && valid.Headers.GetValues("X-Transcript-Pages").Single() == "2", "HTTP 合併頁數錯誤。");
+    foreach (var invalid in new byte[]?[] { null, blankSignature, signedPng[..24], jpeg, new byte[1024 * 1024 + 1] })
+    {
+        using var result = await PostWithSignature(invalid, ("id-front", png), ("id-back", jpeg));
+        using var json = JsonDocument.Parse(await result.Content.ReadAsStringAsync());
+        Check(result.StatusCode == HttpStatusCode.UnprocessableEntity
+            && json.RootElement.GetProperty("errors").TryGetProperty("signature", out _),
+            "HTTP 缺簽名、空白、破損、非 PNG 或超過 1 MB 未回傳簽名欄位錯誤。");
+    }
+    Check((await PostImages(("id-front", png), ("id-back", jpeg), ("signature", signedPng))).StatusCode
+        == HttpStatusCode.UnprocessableEntity, "HTTP 多份簽名未拒絕。");
     var ordered = await PostImages(("id-front", png), ("id-back", png), ("transcript", jpeg));
     using (var merged = UglyToad.PdfPig.PdfDocument.Open(await ordered.Content.ReadAsByteArrayAsync()))
         Check(merged.NumberOfPages == 3 && merged.GetPage(1).GetImages().Count() == 1, "HTTP 未依成績單收到順序合併。");
     var largeTranscript = new byte[11 * 1024 * 1024];
     png.CopyTo(largeTranscript, 0);
-    Check((await PostImages(("id-front", png), ("id-back", png), ("transcript", largeTranscript))).StatusCode == HttpStatusCode.OK, "HTTP 成績單超過舊 10 MB 限制仍被拒絕。");
+    Check((await PostImages(("id-front", png), ("id-back", png), ("transcript", largeTranscript))).StatusCode == HttpStatusCode.UnprocessableEntity, "HTTP 成績單超過 10 MB 未拒絕。");
+    var fullSizeResume = new byte[20 * 1024 * 1024];
+    png.CopyTo(fullSizeResume, 0);
+    Check((await PostImages(("id-front", png), ("id-back", png), ("resume-file", fullSizeResume))).StatusCode == HttpStatusCode.OK, "HTTP 自傳／履歷 20 MB 邊界被誤拒。");
     Check((await PostImages(("id-front", png))).StatusCode == HttpStatusCode.UnprocessableEntity, "HTTP 缺反面未拒絕。");
     var invalidImage = await PostImages(("id-front", System.Text.Encoding.UTF8.GetBytes("fake jpg")), ("id-back", png));
     Check(invalidImage.StatusCode == HttpStatusCode.UnprocessableEntity && (await invalidImage.Content.ReadAsStringAsync()).Contains("id-front"), "HTTP 偽裝圖片未回傳欄位錯誤。");
@@ -180,7 +217,7 @@ else if (args.Length > 0)
     Check((await PostImages(("id-front", png), ("id-back", png), ("entry-exit", pdf), ("verified-education", png))).StatusCode == HttpStatusCode.OK, "HTTP 國外學歷完整附件未通過。");
     body["education-type"] = "domestic";
     Check((await PostImages(("id-front", new byte[IdentityImageValidator.MaxFileBytes + 1]), ("id-back", png))).StatusCode == HttpStatusCode.UnprocessableEntity, "HTTP 超過單檔限制未拒絕。");
-    var oversizedRequest = await PostImages(("id-front", new byte[102 * 1024 * 1024]), ("id-back", png));
+    var oversizedRequest = await PostImages(("id-front", new byte[(int)AttachmentValidator.MaxTotalBytes + 2 * AttachmentValidator.BytesPerMegabyte]), ("id-back", png));
     // Razor Pages 防偽驗證會先讀取表單；超限可能由該層轉成 400，或由伺服器直接回 413。
     Check(oversizedRequest.StatusCode is HttpStatusCode.BadRequest or HttpStatusCode.RequestEntityTooLarge, "HTTP 總請求未拒絕，狀態：" + oversizedRequest.StatusCode);
     body["preference-1"]="OTHER";
@@ -188,6 +225,84 @@ else if (args.Length > 0)
     body["flow"]=Guid.NewGuid().ToString("N");
     Check((await PostImages(("id-front", png), ("id-back", png))).StatusCode == HttpStatusCode.Forbidden,"偽造同意未拒絕。");
     Console.WriteLine("HTTP 驗證通過：同意、防偽、混合附件、居留證／國外學歷條件、PDF 錯誤、大小限制、偽造系所與流程。");
+
+    var submissionIds = new[] { ("id-front", png), ("id-back", jpeg) };
+    Check((await PostApplication("Submit", signedPng, submissionIds)).StatusCode == HttpStatusCode.Forbidden,
+        "正式送出未拒絕無效同意流程。");
+    body["flow"] = flow;
+    var submissionToken = body["__RequestVerificationToken"];
+    body.Remove("__RequestVerificationToken");
+    Check((await PostApplication("Submit", signedPng, submissionIds)).StatusCode == HttpStatusCode.BadRequest,
+        "正式送出未拒絕缺少防偽權杖。");
+    body["__RequestVerificationToken"] = submissionToken;
+    body["preference-1"] = data["preference-1"];
+    Check((await PostApplication("Submit", signedPng, submissionIds)).StatusCode == HttpStatusCode.BadRequest,
+        "正式送出未拒絕缺少送出識別碼。");
+    body["submission-key"] = Guid.NewGuid().ToString("D");
+    using var submitWithoutSignature = await PostApplication("Submit", null, submissionIds);
+    using var submitSignatureJson = JsonDocument.Parse(await submitWithoutSignature.Content.ReadAsStringAsync());
+    Check(submitWithoutSignature.StatusCode == HttpStatusCode.UnprocessableEntity
+        && submitSignatureJson.RootElement.GetProperty("errors").TryGetProperty("signature", out _),
+        "正式送出未重驗本次簽名。");
+    body["preference-1"] = "OTHER";
+    using var submitInvalidChoice = await PostApplication("Submit", signedPng, submissionIds);
+    using var submitChoiceJson = JsonDocument.Parse(await submitInvalidChoice.Content.ReadAsStringAsync());
+    Check(submitInvalidChoice.StatusCode == HttpStatusCode.UnprocessableEntity
+        && submitChoiceJson.RootElement.GetProperty("errors").TryGetProperty("preference-1", out _),
+        "正式送出未重驗本次系所志願。");
+    Console.WriteLine("正式送出 HTTP 驗證通過：流程、防偽、當次簽名與志願。");
+    // 此選項會真的建立報名，只對隔離的驗收資料庫使用。
+    if (args.Contains("--verify-write"))
+    {
+        body["preference-1"] = data["preference-1"];
+        body["preference-2"] = "DEMO-EE";
+        var documents = new[] { ("id-front", png), ("id-back", jpeg), ("resume-file", fullSizeResume), ("transcript", jpeg) };
+        if (args.Contains("--verify-commit-recovery"))
+        {
+            // 測試連線只中斷 PostgreSQL 的首次成功提交回覆。
+            using var recovery = await PostApplication("Submit", signedPng, documents);
+            using var recoveredJson = JsonDocument.Parse(await recovery.Content.ReadAsStringAsync());
+            Check(recovery.StatusCode == HttpStatusCode.OK
+                && long.TryParse(recoveredJson.RootElement.GetProperty("applicationId").GetString(), out var recoveredId)
+                && recoveredId > 0, "提交回覆遺失時，原請求應取得已建檔的報名編號。");
+            Console.WriteLine("資料庫提交回覆遺失後，原請求已取回報名編號。");
+            return;
+        }
+        // 隔離驗收資料庫只讓首次成績單寫入失敗，下一次沿用原識別碼。
+        if (args.Contains("--verify-rollback"))
+        {
+            using var failed = await PostApplication("Submit", signedPng, documents);
+            using var failureJson = JsonDocument.Parse(await failed.Content.ReadAsStringAsync());
+            Check(failed.StatusCode == HttpStatusCode.ServiceUnavailable && failureJson.RootElement.GetProperty("message").GetString()?.Contains("可在此視窗重試") == true,
+                "提交前故障應回報重試提示。");
+        }
+        var submitted = await Task.WhenAll(PostApplication("Submit", signedPng, documents),
+            PostApplication("Submit", signedPng, documents));
+        using var firstSubmission = submitted[0];
+        using var secondSubmission = submitted[1];
+        Check(submitted.Count(response => response.StatusCode == HttpStatusCode.Created) == 1
+           && submitted.Count(response => response.StatusCode == HttpStatusCode.OK) == 1,
+            $"同一識別碼並行送出應只建檔一次：{firstSubmission.StatusCode}, {secondSubmission.StatusCode}");
+        async Task<string?> Number(HttpResponseMessage response)
+        {
+            using var json = JsonDocument.Parse(await response.Content.ReadAsStringAsync());
+            return json.RootElement.GetProperty("applicationId").GetString();
+        }
+        var applicationId = await Number(firstSubmission);
+        Check(long.TryParse(applicationId, out var id) && id > 0, "正式送出未回傳報名編號。");
+        Check(await Number(secondSubmission) == applicationId, "並行重送未回傳同一報名編號。");
+        using var retry = await PostApplication("Submit", signedPng, documents);
+        Check(retry.StatusCode == HttpStatusCode.OK && await Number(retry) == applicationId,
+            "回覆遺失後重送未取得原報名編號。");
+        var changedDocuments = documents.ToArray();
+        changedDocuments[^1] = ("transcript", png);
+        using var changed = await PostApplication("Submit", signedPng, changedDocuments);
+        Check(changed.StatusCode == HttpStatusCode.Conflict, "同一識別碼帶不同成績單未拒絕。");
+        body["submission-key"] = Guid.NewGuid().ToString("D");
+        using var duplicateSubmission = await PostApplication("Submit", signedPng, documents);
+        Check(duplicateSubmission.StatusCode == HttpStatusCode.Conflict, "既有證號唯一限制未拒絕第二筆報名。");
+        Console.WriteLine($"正式送出 HTTP 驗證通過：並行及依序重送均取回原編號 {applicationId}，改檔或另開送出回 409。");
+    }
 }
 
 sealed class TestSession : ISession

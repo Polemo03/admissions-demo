@@ -26,7 +26,7 @@ static class TranscriptMergeChecks
         // 四角用不同顏色標示，可在渲染後直接看出裁切、鏡射或旋轉錯誤。
         byte[] Picture(int width, int height, SKEncodedImageFormat format)
         {
-            using var bitmap = new SKBitmap(width, height);
+            using var bitmap = new SKBitmap(new SKImageInfo(width, height, SKColorType.Rgba8888, SKAlphaType.Opaque));
             using var canvas = new SKCanvas(bitmap);
             canvas.Clear(SKColors.White);
             using var paint = new SKPaint { Color = SKColors.LightGray };
@@ -83,17 +83,30 @@ static class TranscriptMergeChecks
         Check(parsed.GetPage(6).GetImages().Single().RawBytes.SequenceEqual(rotatedJpeg), "JPEG 原始壓縮資料被改寫。");
         using var importedStream = new MemoryStream(merged.Content);
         using var imported = PdfReader.Open(importedStream, PdfDocumentOpenMode.Import);
+        var directImage = imported.Pages[0].Elements.GetDictionary("/Resources")?.Elements.GetDictionary("/XObject")
+            ?.Elements.GetDictionary("/TranscriptImage");
+        Check(directImage?.Elements.GetDictionary("/DecodeParms")?.Elements.GetInteger("/Predictor") == 15,
+            "符合條件的 RGB PNG 未保留原來的無損壓縮方式。");
         Check(imported.Pages[1].CropBox == expectedCropBox && imported.Pages[2].Rotate == 90, "原 PDF 的 CropBox 或旋轉設定未保留。");
 
         var orientations = Enumerable.Range(1, 8).Select(origin => File(WithExif(jpeg, origin))).ToArray();
-        var oriented = await TranscriptPdfMerger.MergeAsync(orientations, CancellationToken.None);
-        using var orientedPdf = Reader.Open(oriented.Content);
-        for (var number = 1; number <= 8; number++)
+        var orientationBatch = 0;
+        foreach (var batch in orientations.Chunk(AttachmentValidator.MaxTranscripts))
         {
-            var page = orientedPdf.GetPage(number);
-            var image = page.GetImages().Single();
-            var bounds = Bounds(image);
-            Check(bounds.Left >= 17.9 && bounds.Bottom >= 17.9 && bounds.Right <= page.Width - 17.9 && bounds.Top <= page.Height - 17.9, "EXIF 方向導致圖片超出頁面。");
+            var oriented = await TranscriptPdfMerger.MergeAsync(batch, CancellationToken.None);
+            using var orientedPdf = Reader.Open(oriented.Content);
+            for (var number = 1; number <= batch.Length; number++)
+            {
+                var page = orientedPdf.GetPage(number);
+                var image = page.GetImages().Single();
+                var bounds = Bounds(image);
+                Check(bounds.Left >= 17.9 && bounds.Bottom >= 17.9 && bounds.Right <= page.Width - 17.9 && bounds.Top <= page.Height - 17.9, "EXIF 方向導致圖片超出頁面。");
+            }
+            if (artifactDirectory is not null)
+            {
+                Directory.CreateDirectory(artifactDirectory);
+                System.IO.File.WriteAllBytes(Path.Combine(artifactDirectory, $"merge-orientations-{++orientationBatch}.pdf"), oriented.Content);
+            }
         }
         try
         {
@@ -105,7 +118,6 @@ static class TranscriptMergeChecks
         {
             Directory.CreateDirectory(artifactDirectory);
             System.IO.File.WriteAllBytes(Path.Combine(artifactDirectory, "merge-layout.pdf"), merged.Content);
-            System.IO.File.WriteAllBytes(Path.Combine(artifactDirectory, "merge-orientations.pdf"), oriented.Content);
             System.IO.File.WriteAllBytes(Path.Combine(artifactDirectory, "merge-source.pdf"), sourcePdf);
             System.IO.File.WriteAllBytes(Path.Combine(artifactDirectory, "merge-portrait.png"), portrait);
             System.IO.File.WriteAllBytes(Path.Combine(artifactDirectory, "merge-landscape.png"), landscape);

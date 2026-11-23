@@ -4,7 +4,8 @@ namespace Admissions.Web.Registration;
 
 public static class IdentityImageValidator
 {
-    public const long MaxFileBytes = 10 * 1024 * 1024;
+    public const int MaxFileMb = 8;
+    public const long MaxFileBytes = MaxFileMb * AttachmentValidator.BytesPerMegabyte;
 
     public static async Task<Dictionary<string, string>> ValidateAsync(IFormFileCollection files, CancellationToken cancellationToken)
     {
@@ -20,7 +21,7 @@ public static class IdentityImageValidator
             var file = matching[0];
             if (file.Length > MaxFileBytes)
             {
-                errors[side] = "每張證件圖片不得超過 10 MB。";
+                errors[side] = $"裁切後的證件圖片不得超過 {MaxFileMb} MB。";
                 continue;
             }
             // 依實際內容判斷格式；先限制尺寸，再解碼，避免小檔案展開為過大的圖片。

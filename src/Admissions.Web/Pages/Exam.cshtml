@@ -1,15 +1,16 @@
 ﻿@page
 @model Admissions.Web.Pages.ExamModel
+@using Admissions.Web.Registration
 @{
     Layout = "_Layout";
     ViewData["Title"] = "填寫報名資料";
 }
 
 <h1>填寫報名資料</h1>
-<p class="page-intro">本頁可填寫並檢查資料，尚未提供正式報名建檔。請使用虛構資料。</p>
+<p class="page-intro">填寫後可檢查資料，再從確認視窗送出。Demo 請使用虛構資料。</p>
 <p class="form-note"><span class="required-mark" aria-hidden="true">*</span> 為必填欄位。學歷欄位會依所選報考資格顯示。</p>
 
-<form id="application-form" class="application-form" autocomplete="off">
+<form id="application-form" class="application-form" autocomplete="off" data-max-attachment-mb="@AttachmentValidator.MaxTotalMb">
     @Html.AntiForgeryToken()
     <input type="hidden" id="flow" name="flow" value="@Model.Flow" />
     <div id="validation-summary" class="validation-summary" role="alert" tabindex="-1" hidden>
@@ -201,15 +202,15 @@
     </fieldset>
     <fieldset>
         <legend>上傳文件</legend>
-        <p class="form-note">請使用示範檔案。「檢查資料」會傳送附件進行格式檢查，不會永久儲存；簽名尚未傳送。</p>
-        <p class="form-note">成績單單檔限 25 MB，其他附件單檔限 10 MB，所有附件合計限 100 MB。證件以外的附件接受 JPG、PNG 或可直接開啟、不需輸入密碼的 PDF；圖片長寬各不超過 6000 像素，PDF 每份限 1 至 50 頁。</p>
+        <p class="form-note">請使用示範檔案及簽名。「檢查資料」會傳送附件及簽名進行檢查，這一步不會永久儲存。</p>
+        <p class="form-note">證件以外的附件接受 JPG、PNG 或可直接開啟、不需輸入密碼的 PDF；圖片長寬各不超過 6000 像素，PDF 每份限 1 至 50 頁。</p>
         <div class="form-grid">
             @foreach (var side in new[] { "front", "back" }) {
                 var label = side == "front" ? "正面" : "反面";
                 <div class="field field-full id-crop" data-side="@side">
                     <label for="id-@side" id="id-@side-label">身分證@(label) *</label>
                     <input id="id-@side" type="file" accept="image/jpeg,image/png" required data-label="證件@(label)" />
-                    <small class="field-hint">請選擇 10 MB 以內的 JPG 或 PNG 圖片，調整裁切框至證件四周，確保四角及文字清楚可見。</small>
+                    <small class="field-hint">請選擇 10 MB 以內的 JPG 或 PNG 原始圖片，裁切後每面限 @(IdentityImageValidator.MaxFileMb) MB。請調整裁切框至證件四周，確保四角及文字清楚可見。</small>
                     <span id="id-@side-error" class="field-error" hidden></span>
                     <div class="crop-editor" hidden>
                         <div class="crop-stage"><canvas class="crop-image"></canvas><div class="crop-box" aria-hidden="true"><span class="crop-edge n" data-corner="n"></span><span class="crop-edge s" data-corner="s"></span><span class="crop-edge w" data-corner="w"></span><span class="crop-edge e" data-corner="e"></span><span class="crop-handle nw" data-corner="nw"></span><span class="crop-handle ne" data-corner="ne"></span><span class="crop-handle sw" data-corner="sw"></span><span class="crop-handle se" data-corner="se"></span></div></div>
@@ -223,24 +224,24 @@
             }
             <div class="field field-full">
                 <label for="transcript">歷年成績單 *</label>
-                <input id="transcript" type="file" accept=".jpg,.jpeg,.png,.pdf" multiple required data-label="歷年成績單" aria-describedby="transcript-hint transcript-count transcript-error" />
-                <small id="transcript-hint" class="field-hint">可分次加入，共 1 至 10 個 PDF 或圖片。電腦版按住 Ctrl 鍵，再以滑鼠左鍵選取多個檔案。使用下方「上移／下移」確認整份檔案順序；PDF 縮圖顯示第一頁，內頁順序不變。資料檢查通過後，依此順序合併 PDF；圖片會完整等比例放入 A4 頁面，不裁切或主動降低原始像素。</small>
+                <input id="transcript" type="file" accept=".jpg,.jpeg,.png,.pdf" multiple required data-max-files="@AttachmentValidator.MaxTranscripts" data-max-mb="@AttachmentValidator.MaxTranscriptMb" data-label="歷年成績單" aria-describedby="transcript-hint transcript-count transcript-error" />
+                <small id="transcript-hint" class="field-hint">可分次加入，共 1 至 @(AttachmentValidator.MaxTranscripts) 個 PDF 或圖片，每份限 @(AttachmentValidator.MaxTranscriptMb) MB。電腦版按住 Ctrl 鍵，再以滑鼠左鍵選取多個檔案。使用下方「上移／下移」確認整份檔案順序；PDF 縮圖顯示第一頁，內頁順序不變。資料檢查通過後，依此順序合併 PDF；圖片會完整等比例放入 A4 頁面，不裁切或主動降低原始像素。</small>
                 <span id="transcript-error" class="field-error" hidden></span>
                 <p id="transcript-count" class="field-hint" aria-live="polite">尚未選擇成績單。</p>
                 <ol id="transcript-previews" class="transcript-previews" aria-label="成績單檔案順序"></ol>
                 <a id="merged-transcript" class="button button-secondary" download="transcript.pdf" hidden>下載合併成績單</a>
             </div>
-            <div class="field field-full"><label for="resume-mode">自傳填寫方式 *</label><select id="resume-mode" required data-label="自傳填寫方式"><option value="file">上傳一個檔案</option><option value="text">填寫三段文字</option></select><span id="resume-mode-error" class="field-error" hidden></span></div>
-            <div class="field field-full" id="resume-file-area"><label for="resume-file">自傳檔案 *</label><input id="resume-file" type="file" accept=".pdf,.jpg,.jpeg,.png" required data-label="自傳檔案" /><span id="resume-file-error" class="field-error" hidden></span></div>
+            <div class="field field-full"><label for="resume-mode">自傳填寫方式 *</label><select id="resume-mode" required data-label="自傳填寫方式"><option value="file">上傳自傳／履歷</option><option value="text">填寫三段文字</option></select><span id="resume-mode-error" class="field-error" hidden></span></div>
+            <div class="field field-full" id="resume-file-area"><label for="resume-file">自傳／履歷檔案 *</label><input id="resume-file" type="file" accept=".pdf,.jpg,.jpeg,.png" required data-max-mb="@AttachmentValidator.MaxResumeMb" aria-describedby="resume-file-hint resume-file-error" data-label="自傳檔案" /><small id="resume-file-hint" class="field-hint">限一份、@(AttachmentValidator.MaxResumeMb) MB。如有作品，可附在同一份 PDF 內。</small><span id="resume-file-error" class="field-error" hidden></span></div>
             <div class="field field-full" id="resume-text-area" hidden>
                 <label for="resume-1">個人優點與特質（簡要敘述） *</label><textarea id="resume-1" disabled data-label="個人優點與特質"></textarea><span id="resume-1-error" class="field-error" hidden></span>
                 <label for="resume-2">個人專長項目獲績優表現（簡要敘述） *</label><textarea id="resume-2" disabled data-label="個人專長項目獲績優表現"></textarea><span id="resume-2-error" class="field-error" hidden></span>
                 <label for="resume-3">其他（選填）</label><textarea id="resume-3" disabled data-label="其他" data-optional="true"></textarea><span id="resume-3-error" class="field-error" hidden></span>
             </div>
-            <div class="field field-full conditional-resident" hidden><label for="financial">財力證明 *</label><input id="financial" type="file" accept=".pdf,.jpg,.jpeg,.png" disabled data-label="財力證明" /><span id="financial-error" class="field-error" hidden></span></div>
-            <div class="field field-full conditional-resident" hidden><label for="chinese">A2 華語文能力證明 *</label><input id="chinese" type="file" accept=".pdf,.jpg,.jpeg,.png" disabled data-label="A2 華語文能力證明" /><span id="chinese-error" class="field-error" hidden></span></div>
-            <div class="field field-full conditional-foreign" hidden><label for="entry-exit">出入境證明 *</label><input id="entry-exit" type="file" accept=".pdf,.jpg,.jpeg,.png" disabled data-label="出入境證明" /><span id="entry-exit-error" class="field-error" hidden></span></div>
-            <div class="field field-full conditional-foreign" hidden><label for="verified-education">教育部學歷驗證 *</label><input id="verified-education" type="file" accept=".pdf,.jpg,.jpeg,.png" disabled data-label="教育部學歷驗證" /><span id="verified-education-error" class="field-error" hidden></span></div>
+            <div class="field field-full conditional-resident" hidden><label for="financial">財力證明 *</label><input id="financial" type="file" accept=".pdf,.jpg,.jpeg,.png" disabled data-max-mb="@AttachmentValidator.MaxProofMb" aria-describedby="financial-hint financial-error" data-label="財力證明" /><small id="financial-hint" class="field-hint">可上傳一張清楚的照片或單頁 PDF，限一份、@(AttachmentValidator.MaxProofMb) MB。</small><span id="financial-error" class="field-error" hidden></span></div>
+            <div class="field field-full conditional-resident" hidden><label for="chinese">A2 華語文能力證明 *</label><input id="chinese" type="file" accept=".pdf,.jpg,.jpeg,.png" disabled data-max-mb="@AttachmentValidator.MaxProofMb" aria-describedby="chinese-hint chinese-error" data-label="A2 華語文能力證明" /><small id="chinese-hint" class="field-hint">限一份、@(AttachmentValidator.MaxProofMb) MB。</small><span id="chinese-error" class="field-error" hidden></span></div>
+            <div class="field field-full conditional-foreign" hidden><label for="entry-exit">出入境證明 *</label><input id="entry-exit" type="file" accept=".pdf,.jpg,.jpeg,.png" disabled data-max-mb="@AttachmentValidator.MaxProofMb" aria-describedby="entry-exit-hint entry-exit-error" data-label="出入境證明" /><small id="entry-exit-hint" class="field-hint">限一份、@(AttachmentValidator.MaxProofMb) MB。</small><span id="entry-exit-error" class="field-error" hidden></span></div>
+            <div class="field field-full conditional-foreign" hidden><label for="verified-education">教育部學歷驗證 *</label><input id="verified-education" type="file" accept=".pdf,.jpg,.jpeg,.png" disabled data-max-mb="@AttachmentValidator.MaxVerifiedEducationMb" aria-describedby="verified-education-hint verified-education-error" data-label="教育部學歷驗證" /><small id="verified-education-hint" class="field-hint">限一份、@(AttachmentValidator.MaxVerifiedEducationMb) MB。</small><span id="verified-education-error" class="field-error" hidden></span></div>
         </div>
     </fieldset>
     <fieldset>
@@ -248,7 +249,7 @@
         <p>報考資格之認定，本校採先考後審制度。</p>
         <p>考生所繳交之報名文件，本校僅進行初步審核，錄取報到時才審核報考資格，考生成績雖達錄取標準但因報考資格不符者或學經歷證件如與簡章規定不符者或證明文件有不實、假借、冒用、偽造或變造等情事，則撤銷其錄取資格並由考生自負法律責任；經錄取入學後，仍須取消錄取資格並勒令退學，考生不得異議。</p>
         <p>請使用滑鼠或手指簽名 *</p>
-        <canvas id="signature" width="800" height="240" aria-label="切結書簽名區"></canvas>
+        <canvas id="signature" width="@SignatureValidator.Width" height="@SignatureValidator.Height" tabindex="-1" aria-label="切結書簽名區"></canvas>
         <button id="clear-signature" class="button button-secondary" type="button">清除簽名</button>
         <p id="signature-error" class="field-error" role="alert" hidden>請完成切結書簽名。</p>
     </fieldset>
@@ -259,6 +260,22 @@
     <p id="form-status" class="form-status" role="status" tabindex="-1" hidden></p>
     <noscript><p class="form-note">請啟用 JavaScript 以檢查欄位。本頁不會儲存或送出資料。</p></noscript>
 </form>
+<dialog id="application-review" class="application-review" aria-labelledby="review-title">
+    <h2 id="review-title">確認報名資料</h2>
+    <dl class="review-details">
+        <dt>姓名</dt><dd id="review-name"></dd>
+        <dt>證件號碼</dt><dd id="review-identifier"></dd>
+        <dt>報考資格</dt><dd id="review-qualification"></dd>
+        <dt>志願順序</dt><dd><ol id="review-preferences"></ol></dd>
+        <dt>附件與簽名</dt><dd><ul id="review-attachments"></ul></dd>
+    </dl>
+    <a id="review-transcript" download="transcript.pdf">下載合併成績單</a>
+    <p id="review-status" class="form-status" role="status" hidden></p>
+    <form method="dialog" class="form-actions">
+        <button id="review-back" type="submit" class="button button-secondary" autofocus>返回修改</button>
+        <button id="review-submit" type="button" class="button button-primary">確定送出</button>
+    </form>
+</dialog>
 @section Scripts {
-    <script src="/js/exam.js?v=transcript-merge-1" type="module"></script>
+    <script src="/js/exam.js?v=application-submit-2" type="module"></script>
 }

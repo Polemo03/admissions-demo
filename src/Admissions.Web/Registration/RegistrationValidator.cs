@@ -32,7 +32,7 @@ public static class RegistrationValidator
         if (Value("education-type") is not ("domestic" or "foreign")) Error("education-type", "請選擇學歷類型。");
         else if (Value("education-type") == "foreign" && identity?.Type != "national") Error("education-type", "國外學歷須使用有效格式的身分證字號。");
         if (!Enumerable.Range(1, 28).Select(i => i.ToString("D2")).Contains(Value("qualification"))) Error("qualification", "報考資格不正確。");
-        if (new[] { "01","02","03","04","05","06","07","09","10" }.Contains(Value("qualification")))
+        if (RequiresEducationDetails(Value("qualification")))
         {
             foreach (var key in new[] { "school-name", "school-department" })
                 if (Value(key).Length == 0 || Value(key).Length > 100) Error(key, "請填寫 100 字以內的學歷資料。");
@@ -56,6 +56,9 @@ public static class RegistrationValidator
                 if (Value(key).Length > 10000 || (key != "resume-3" && Value(key).Length == 0)) Error(key, "前兩段必填，每段至多 10000 字。");
         return errors;
     }
+
+    internal static bool RequiresEducationDetails(string qualification)
+        => qualification is "01" or "02" or "03" or "04" or "05" or "06" or "07" or "09" or "10";
 
     public static (string Type, string Sex)? ClassifyIdentifier(string input)
     {

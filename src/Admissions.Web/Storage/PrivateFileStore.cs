@@ -17,7 +17,7 @@ public sealed class PrivateFileStore
         Directory.CreateDirectory(root);
     }
 
-    public async Task<StoredFile> SaveAsync(Stream source, CancellationToken cancellationToken = default)
+    public async Task<StoredFile> SaveAsync(Stream source, CancellationToken cancellationToken = default, long? maximumBytes = MaxBytes)
     {
         var key = Convert.ToHexString(RandomNumberGenerator.GetBytes(16)).ToLowerInvariant() + ".bin";
         var path = Resolve(key);
@@ -32,7 +32,8 @@ public sealed class PrivateFileStore
             while ((count = await source.ReadAsync(buffer, cancellationToken)) > 0)
             {
                 size += count;
-                if (size > MaxBytes) throw new InvalidDataException("檔案不得超過 10 MB。");
+                if (maximumBytes is long limit && size > limit)
+                    throw new InvalidDataException($"檔案不得超過 {limit} 位元組。");
                 hash.AppendData(buffer, 0, count);
                 await output.WriteAsync(buffer.AsMemory(0, count), cancellationToken);
             }

@@ -2,15 +2,15 @@
 
 採用 C# / ASP.NET Core 10 Razor Pages、PostgreSQL 18 與 Docker Compose。
 本專案與 E 完全獨立，不連線至 E 的資料庫、不使用 E 的設定或檔案。
-目前已完成首頁（Default 對應 Index）、隱私告知（Agree），以及 Exam 的資料、志願與附件選填。「檢查資料」會將文字與附件送到後端驗證，但不永久保存；尚無正式報名建檔、報到或登入功能。
+目前已完成首頁（Default 對應 Index）、隱私告知（Agree），以及 Exam 的資料、志願與附件選填。「檢查資料」會將文字與附件送到後端驗證，但不永久保存；確認視窗可正式寫入報名並顯示編號。報到與登入尚未接通。
 
-PostgreSQL 是專案必要交付。志願選單已透過網站專用帳號讀取獨立資料庫的學期系所。後續須在同一交易寫入報名、志願、文件資訊及切結書資料，驗證重複提交防護及容器重啟後資料保留。個資告知不另建同意版本與時間的資料庫紀錄。
+PostgreSQL 是專案必要交付。志願選單已透過網站專用帳號讀取獨立資料庫的學期系所。正式送出在同一交易寫入報名、志願和文件資訊（含切結書簽名的文件紀錄）。同一個確認視窗的相同請求重試會取得原報名編號，跨檔案、資料庫的失敗恢復仍待做。個資告知不另建同意版本與時間的資料庫紀錄。
 
 ## 流程設計
 
 目前功能拆分、頁面進度、未接通步驟與未規劃項目，統一從 [專案進度樹](docs/專案進度樹.md) 查看；它是進度入口，細部規則參考下列設計文件。
 
-三套既有系統的唯讀盤點、Demo 流程與分批範圍，請見 [Demo 報名流程與第一版範圍](docs/DEMO報名流程與第一版範圍.md)。目前文字與附件檢查已接通；簽名後端驗證、成績單合併及正式報名流程仍待實作。早鳥功能不納入本次移植。
+三套既有系統的唯讀盤點、Demo 流程與分批範圍，請見 [Demo 報名流程與第一版範圍](docs/DEMO報名流程與第一版範圍.md)。目前文字、附件及簽名的後端檢查與成績單合併已接通；正式報名的基本寫入已實作。早鳥功能不納入本次移植。
 
 首頁為 http://localhost:8080/，隱私告知為 http://localhost:8080/Agree。首頁僅保留報名須知與一個開始報名入口，沒有頁首切換導覽、宣傳標語或裝飾性卡片。無學校名稱、校徽或外部字型／腳本依賴。
 
@@ -24,9 +24,9 @@ Exam 預覽為 http://localhost:8080/Exam。學歷及附件欄位依資格顯示
 
 志願選填透過 /api/departments 讀取資料庫中目前學期的啟用系所；目前學期由 ADMISSIONS_SMTR 設定，預設 DEMO。可選 1–3 個志願，第一志願必填、不可重複、不可跳號；錯誤會顯示在欄位及摘要中。資料載入失敗或沒有系所時會停用選單與檢查按鈕並提示重新整理。
 
-目前沒有正式報名送出、附件永久保存或確認畫面。Exam 必須從 Agree 同意後進入；直接開啟 /Exam 或使用無效流程會回到 Agree。前端檢查通過後，傳送文字、裁切後證件及目前啟用的其他附件到後端重新檢查；後端依證號、學歷及自傳填寫方式判斷附件必填。成績單單檔限 25 MB，其他附件單檔限 10 MB，合計限 100 MB；成績單限 1–10 份，PDF 每份限 1–50 頁。圖片實際解碼檢查（證件長寬各限 1600 像素，其餘各限 6000）；PDF 使用 PdfPig 嚴格解析結構及逐頁讀取，不做畫面渲染或資格審核。簽名尚未傳到後端；成績單後端合併已通過元件、HTTP、瀏覽器下載及下載檔渲染驗證，檢查通過仍不代表報名成功。地址讀同站靜態 JSON、系所透過 API 從資料庫讀取；不使用 localStorage、sessionStorage 保存填寫內容。
+「檢查資料」通過後會開啟同頁確認視窗，並可返回修改。「確定送出」會重新驗證、私有保存附件並建立報名。Exam 必須從 Agree 同意後進入；直接開啟 /Exam 或使用無效流程會回到 Agree。前端檢查通過後，傳送文字、裁切後證件、簽名及目前啟用的其他附件到後端重新檢查；後端依證號、學歷及自傳填寫方式判斷附件必填。成績單每份限 10 MB、最多 6 份，自傳／履歷限 20 MB，裁切證件每面限 8 MB，學歷驗證限 10 MB，其他證明每份限 5 MB。附件總上限 112 MB（含簽名）；PDF 每份限 1–50 頁。圖片實際解碼檢查（證件長寬各限 1600 像素，其餘各限 6000）；PDF 使用 PdfPig 嚴格解析結構及逐頁讀取，不做畫面渲染或資格審核。後端檢查單張 800×240、1 MB 以內的簽名 PNG 是否可讀且有可見筆跡；成績單後端合併已通過元件、HTTP、瀏覽器下載及下載檔渲染驗證，檢查通過仍不代表報名成功。地址讀同站靜態 JSON、系所透過 API 從資料庫讀取；不使用 localStorage、sessionStorage 保存填寫內容。
 
-成績單上傳區可分次加入檔案，顯示圖片或 PDF 第一頁縮圖，並用上移／下移及移除按鈕整理整份檔案順序；PDF 內頁不重排。預覽使用隨專案提供的 PDF.js，不依賴 CDN；縮圖不會壓縮或取代原始檔案，送到後端的是清單順序的原檔，後端以 PDFsharp 6.2.4 匯入原 PDF 頁面，圖片完整等比例放入 A4，保留像素；可在資料檢查通過後下載合併 PDF。私有儲存元件仍採原先 10 MB 上限，後續正式保存大成績單時須調整。
+成績單上傳區可分次加入檔案，顯示圖片或 PDF 第一頁縮圖，並用上移／下移及移除按鈕整理整份檔案順序；PDF 內頁不重排。預覽使用隨專案提供的 PDF.js，不依賴 CDN；縮圖不會壓縮或取代原始檔案，送到後端的是清單順序的原檔，後端以 PDFsharp 6.2.4 匯入原 PDF 頁面，圖片完整等比例放入 A4，保留像素；可在資料檢查通過後下載合併 PDF。正式保存只留合併成績單，合併成品大小不另作退件條件。
 
 同意流程最長有效兩小時，綁定瀏覽器 Session 與招生學期；伺服器記憶體保存 Session，網站重啟後原同意狀態失效，需重新閱讀並開始。每次 Agree 同意建立不同的流程識別。過期時不自動清除目前表單，但後端拒絕檢查；重新開始後尚無草稿還原功能。未登入時的同意流程不等同學生帳號或正式簽署紀錄。
 
@@ -69,6 +69,8 @@ Get-Content database/001_departments.sql -Raw -Encoding Unicode | docker compose
 Get-Content database/002_web_role.sql -Raw -Encoding Unicode | docker compose -f docker_compose.yml exec -T db psql -v ON_ERROR_STOP=1 -U admissions -d admissions
 Get-Content database/003_applications.sql -Raw -Encoding Unicode | docker compose -f docker_compose.yml exec -T db psql -v ON_ERROR_STOP=1 -U admissions -d admissions
 Get-Content database/004_documents.sql -Raw -Encoding Unicode | docker compose -f docker_compose.yml exec -T db psql -v ON_ERROR_STOP=1 -U admissions -d admissions
+Get-Content database/005_application_writes.sql -Raw -Encoding Unicode | docker compose -f docker_compose.yml exec -T db psql -v ON_ERROR_STOP=1 -U admissions -d admissions
+Get-Content database/006_submission_replay.sql -Raw -Encoding Unicode | docker compose -f docker_compose.yml exec -T db psql -v ON_ERROR_STOP=1 -U admissions -d admissions
 Get-Content database/verify_departments.sql -Raw -Encoding Unicode | docker compose -f docker_compose.yml exec -T db psql -v ON_ERROR_STOP=1 -U admissions -d admissions
 Get-Content database/verify_applications.sql -Raw -Encoding Unicode | docker compose -f docker_compose.yml exec -T db psql -v ON_ERROR_STOP=1 -U admissions -d admissions
 Get-Content database/verify_documents.sql -Raw -Encoding Unicode | docker compose -f docker_compose.yml exec -T db psql -v ON_ERROR_STOP=1 -U admissions -d admissions
@@ -76,9 +78,9 @@ Get-Content database/verify_documents.sql -Raw -Encoding Unicode | docker compos
 
 前四個命令分別建立系所表、設定網站專用帳號、建立報名與志願表及文件版本表。後三個是驗證命令，使用原始 DEMO 示範資料及虛構資料，測試資料在交易中回復；報名及文件測試以負數測試 ID 避免消耗正式編號。這些命令需依序手動執行，不會因啟動容器自動執行；首次執行前應等資料庫啟動完成。`DEMO` 是暫定測試學期。調整 APP_DB_PASSWORD 後須先重新建立 db 容器以更新其環境，再執行第二個命令更新資料庫角色密碼，最後重新建立 web 容器，否則可能無法連線。
 
-目前報名與志願表雖已建立，網站仍無正式送出功能，也尚未授予網站帳號讀寫這兩張表的權限；須待後端驗證、條款、附件及簽名處理完整後一併串接。報名測試只用虛構資料，不代表已完成學生報名流程。
+既有部署請依序套用尚未執行的 migration 至 006_submission_replay，再更新網站。005 調整文件大小約束並授予正式寫入權限，006 新增辨識重送所需的欄位與唯一約束。
 
-私有附件儲存基礎已加入 PrivateFileStore：由系統產生不含證號的隨機儲存鍵，以串流限制單檔 10 MB、計算 SHA-256，失敗清除半份檔案。檔案不加密；SHA-256 只是內容摘要。此層只儲存上層已驗證的內容，本身不判斷圖片或 PDF 是否有效，也不檢查學生身分；目前的附件檢查端點不呼叫此儲存層，尚未與報名交易或文件版本寫入串接，也無下載端點。內部儲存測試可用 `dotnet run --project tests/StorageChecks/StorageChecks.csproj` 執行。檔案／SQL 失敗協調、重啟孤兒檔清理與還原演練仍待整合，不應視為已完成。
+私有附件儲存基礎已加入 PrivateFileStore：由系統產生不含證號的隨機儲存鍵，以串流保存並計算 SHA-256，單次檔案寫入失敗時清除該份半成品。檔案不加密；SHA-256 只是內容摘要。此層只儲存上層已驗證的內容，本身不判斷圖片或 PDF 是否有效，也不檢查學生身分；正式送出才呼叫此儲存層並寫入文件第 1 版，查詢下載端點待做。內部儲存測試可用 `dotnet run --project tests/StorageChecks/StorageChecks.csproj` 執行。檔案／SQL 失敗協調、重啟孤兒檔清理與還原演練仍待整合，不應視為已完成。
 
 第二個命令會更新同名 admissions_web 角色的密碼；若資料庫原已存在此角色，應先確認它是此 Demo 的專用角色。此腳本會拒絕具超級使用者等高權限屬性的同名角色，但不會移除角色既有的其他授權或角色成員資格。正式部署應另外審核完整權限。
 
@@ -106,10 +108,24 @@ docker compose -f docker_compose.yml down
 /health 僅確認網站程序能回應，不代表已測試資料庫連線。
 網站會等待 PostgreSQL 的 pg_isready 檢查通過後啟動；此檢查也不驗證網站的資料庫帳密。
 
+### 維護時清理未引用附件
+
+容器中斷可能留下已寫入私有儲存、但未寫入文件表的檔案。在同一台部署電腦的 PowerShell 7 中操作，整個維護過程請保持網站停止，且避免其他程序寫入此資料庫及附件 volume。
+
+```powershell
+docker compose -f docker_compose.yml stop web
+./database/Remove-UnreferencedUploads.ps1
+# 看過候選清單後，才執行刪除。
+./database/Remove-UnreferencedUploads.ps1 -Apply
+docker compose -f docker_compose.yml start web
+```
+
+預覽和刪除都會重新比對目前的全部文件版本。網站仍在運作、資料庫讀取失敗，或有文件紀錄找不到對應檔案時，指令會停止。指令只處理私有儲存根目錄內符合系統儲存鍵格式的檔案。
+
 ## 設定與資料保存
 
 - 網站僅綁定主機 127.0.0.1，供 localhost Demo；資料庫未公開主機連接埠。
-- 網站以 admissions_web 連線 db:5432，目前僅需查詢 departments；建立表格及授權使用初始化帳號 admissions，不由網站執行。
+- 網站以 admissions_web 連線 db:5432，查詢 departments 並依 005_application_writes 與 006_submission_replay 取得正式寫入及重送查詢所需權限；建立表格及授權使用初始化帳號 admissions，不由網站執行。
 - postgres_data 保存資料庫；uploads 保存附件；data_protection 保存 ASP.NET Core 資料保護金鑰。
 - Storage__UploadPath 已設定為 /app/data/uploads，供後續附件永久保存使用；目前只傳送附件檢查，未接通永久保存。
 - docker compose down 保留上述 volumes。不要加 --volumes / -v，除非確定要刪除所有持久化資料。Volume 不是備份。

@@ -3,7 +3,7 @@
 import { preferenceErrors } from "./preference-rules.mjs";
 import { classifyIdentifier } from "./identity-rules.mjs";
 import { setupIdCrops } from "./id-crop.mjs";
-import { setupTranscriptPreviews } from "./transcript-previews.mjs";
+import { setupTranscriptPreviews } from "./transcript-previews.mjs?v=attachment-limits-1";
 
 const applicationForm = document.getElementById("application-form");
 const fields = [...applicationForm.querySelectorAll("input, select, textarea")].filter(field => field.type !== "hidden" && !field.closest(".crop-editor"));
@@ -11,12 +11,28 @@ const summary = document.getElementById("validation-summary");
 const errorList = document.getElementById("validation-errors");
 const status = document.getElementById("form-status");
 const mergedTranscript = document.getElementById("merged-transcript");
+const applicationReview = document.getElementById("application-review");
+const reviewTranscript = document.getElementById("review-transcript");
+const reviewStatus = document.getElementById("review-status");
+const reviewSubmit = document.getElementById("review-submit");
+const reviewBack = document.getElementById("review-back");
+let reviewedBody = null;
+applicationReview.addEventListener("close", () => {
+    reviewedBody = null;
+    if (applicationReview.returnValue !== "submitted")
+        document.getElementById("check-fields").focus({ preventScroll: true });
+});
+applicationReview.addEventListener("cancel", event => {
+    if (reviewSubmit.disabled) event.preventDefault();
+});
 let mergedTranscriptUrl = null;
 function clearMergedTranscript() {
+    reviewedBody = null;
     if (mergedTranscriptUrl) URL.revokeObjectURL(mergedTranscriptUrl);
     mergedTranscriptUrl = null;
     mergedTranscript.hidden = true;
     mergedTranscript.removeAttribute("href");
+    reviewTranscript.removeAttribute("href");
 }
 setupTranscriptPreviews(document.getElementById("transcript"), document.getElementById("transcript-previews"), document.getElementById("transcript-count"));
 const crops = setupIdCrops(() => {
@@ -63,9 +79,10 @@ function validateField(field) {
     } else if (field.id === "id-front" || field.id === "id-back") {
         if (!crops.isConfirmed(field.id)) field.setCustomValidity("請選擇圖片並確認裁切。");
     } else if (field.type === "file") {
-        if (field.id === "transcript" && field.files.length > 10) field.setCustomValidity("歷年成績單最多 10 份。");
+        const maximumFiles = Number(field.dataset.maxFiles ?? 1);
+        if (field.files.length > maximumFiles) field.setCustomValidity(`「${field.dataset.label}」最多 ${maximumFiles} 份。`);
         else {
-            const maximum = field.id === "transcript" ? 25 : 10;
+            const maximum = Number(field.dataset.maxMb);
             if ([...field.files].some(file => file.size === 0 || file.size > maximum * 1024 * 1024)) field.setCustomValidity(`檔案不得為空，且單檔不得超過 ${maximum} MB。`);
         }
     } else if (field === identifier) {
@@ -104,21 +121,98 @@ function showFieldError(field) {
 
 function updateSummary() {
     errorList.replaceChildren();
-    const invalidFields = fields.filter(field => field.willValidate && !field.validity.valid);
-    for (const field of invalidFields) {
+    const errors = fields.filter(field => field.willValidate && !field.validity.valid)
+        .map(field => [field, field.validationMessage]);
+    if (!signatureError.hidden) errors.push([signature, signatureError.textContent]);
+    for (const [field, message] of errors) {
         const item = document.createElement("li");
         const link = document.createElement("a");
         link.href = `#${field.id}`;
-        link.textContent = field.validationMessage;
+        link.textContent = message;
         link.addEventListener("click", event => {
             event.preventDefault();
-            field.focus();
+            field.scrollIntoView({ block: "center" });
+            field.focus({ preventScroll: true });
         });
         item.append(link);
         errorList.append(item);
     }
-    summary.hidden = invalidFields.length === 0;
-    return invalidFields.length === 0;
+    summary.hidden = errors.length === 0;
+    return errors.length === 0;
+}
+
+function openApplicationReview(body) {
+    document.getElementById("review-name").textContent = body.get("applicant-name");
+    const documentNumber = body.get("identifier").trim();
+    document.getElementById("review-identifier").textContent = `${documentNumber.slice(0, 2)}••••••${documentNumber.slice(-2)}`;
+    document.getElementById("review-qualification").textContent = qualificationSelect.selectedOptions[0].textContent;
+    const preferences = preferenceSelects.filter(field => body.get(field.id))
+        .map(field => field.selectedOptions[0].textContent);
+    const attachments = fields.filter(field => field.type === "file" && body.has(field.id))
+        .map(field => {
+            const label = field.labels[0]?.textContent.trim().replace(/\s*\*$/, "") ?? field.dataset.label;
+            if (field.id === "id-front" || field.id === "id-back") return `${label}（已裁切）`;
+            return `${label}：${body.getAll(field.id).map(file => file.name).join("、")}`;
+        });
+    if (body.get("resume-mode") === "text") attachments.push("自傳（線上填寫）");
+    attachments.push("切結書（已簽名）");
+    for (const [listId, entries] of [["review-preferences", preferences], ["review-attachments", attachments]]) {
+        const items = entries.map(text => {
+            const item = document.createElement("li");
+            item.textContent = text;
+            return item;
+        });
+        document.getElementById(listId).replaceChildren(...items);
+    }
+    reviewTranscript.href = mergedTranscriptUrl;
+    reviewTranscript.textContent = mergedTranscript.textContent;
+    // 確認視窗內重試沿用同一個識別碼；返回修改並重新檢查才產生新碼。
+    body.set("submission-key", crypto.randomUUID());
+    reviewedBody = body;
+    reviewStatus.hidden = true;
+    applicationReview.returnValue = "";
+    applicationReview.showModal();
+}
+
+reviewSubmit.addEventListener("click", async () => {
+    if (!reviewedBody || reviewSubmit.disabled) return;
+    reviewSubmit.disabled = reviewBack.disabled = true;
+    reviewStatus.textContent = "正在送出報名，請稍候。";
+    reviewStatus.hidden = false;
+    try {
+        const response = await fetch("/Exam?handler=Submit", { method: "POST", body: reviewedBody });
+        const result = await response.json();
+        if (!response.ok) {
+            if (result.errors) {
+                applicationReview.close("submitted");
+                clearMergedTranscript();
+                showServerErrors(result.errors);
+                status.textContent = result.message;
+                status.hidden = false;
+                return;
+            }
+            reviewStatus.textContent = result.message || "正式送出未完成，請查詢本次報名結果。";
+            return;
+        }
+        applicationReview.close("submitted");
+        clearMergedTranscript();
+        status.textContent = `報名已送出，報名編號：${result.applicationId}。`;
+        status.hidden = false;
+        status.focus();
+    } catch {
+        reviewStatus.textContent = "沒有收到報名結果，可留在此視窗再按一次「確定送出」查詢。";
+    } finally {
+        reviewSubmit.disabled = reviewBack.disabled = false;
+    }
+});
+
+function showServerErrors(errors) {
+    for (const [id, message] of Object.entries(errors ?? {})) {
+        if (id === signature.id) { setSignatureError(message); continue; }
+        const field = fields.find(item => item.id === id);
+        if (field) { field.setCustomValidity(message); showFieldError(field); }
+    }
+    if (!updateSummary()) errorList.querySelector("a")?.click();
 }
 
 let checkedOnce = false;
@@ -163,8 +257,26 @@ updateDocuments();
 
 const signature = document.getElementById("signature");
 const signatureContext = signature.getContext("2d");
+const signatureError = document.getElementById("signature-error");
+const missingSignature = signatureError.textContent;
 let signing = false;
 let signed = false;
+function setSignatureError(message) {
+    signatureError.textContent = message;
+    signatureError.hidden = !message;
+    signature.setAttribute("aria-invalid", String(Boolean(message)));
+    if (message) signature.setAttribute("aria-describedby", signatureError.id);
+    else signature.removeAttribute("aria-describedby");
+}
+function signatureChanged() {
+    // Canvas 不會觸發表單的 input 事件，簽名變更要另外讓舊的檢查結果失效。
+    revision++;
+    clearMergedTranscript();
+    status.hidden = true;
+    const hadError = !signatureError.hidden;
+    setSignatureError(checkedOnce && !signed ? missingSignature : "");
+    if (checkedOnce && (hadError || !signatureError.hidden)) updateSummary();
+}
 function signaturePoint(event) {
     const rect = signature.getBoundingClientRect();
     return [(event.clientX - rect.left) * signature.width / rect.width, (event.clientY - rect.top) * signature.height / rect.height];
@@ -182,16 +294,14 @@ signature.addEventListener("pointermove", event => {
     signatureContext.lineTo(...signaturePoint(event));
     signatureContext.stroke();
     signed = true;
-    document.getElementById("signature-error").hidden = true;
-    status.hidden = true;
+    signatureChanged();
 });
 signature.addEventListener("pointerup", () => { signing = false; });
 signature.addEventListener("pointercancel", () => { signing = false; });
 document.getElementById("clear-signature").addEventListener("click", () => {
     signatureContext.clearRect(0, 0, signature.width, signature.height);
     signed = false;
-    status.hidden = true;
-    if (checkedOnce) document.getElementById("signature-error").hidden = false;
+    signatureChanged();
 });
 function updateEducationFields() {
     const required = qualificationsRequiringEducation.includes(qualificationSelect.value);
@@ -328,11 +438,9 @@ applicationForm.addEventListener("submit", async event => {
         validateField(field);
         showFieldError(field);
     }
-    const fieldsValid = updateSummary();
-    document.getElementById("signature-error").hidden = signed;
-    if (!fieldsValid || !signed) {
-        if (fieldsValid) document.getElementById("signature-error").scrollIntoView();
-        summary.focus();
+    setSignatureError(signed ? "" : missingSignature);
+    if (!updateSummary()) {
+        errorList.querySelector("a")?.click();
         return;
     }
     const button = document.getElementById("check-fields");
@@ -342,6 +450,15 @@ applicationForm.addEventListener("submit", async event => {
     status.hidden = false;
     try {
         const body = new FormData();
+        const signatureFile = await new Promise(resolve => signature.toBlob(resolve, "image/png"));
+        if (!signatureFile) {
+            status.hidden = true;
+            setSignatureError("簽名圖片無法產生，請清除後重新簽名。");
+            updateSummary();
+            errorList.querySelector("a")?.click();
+            return;
+        }
+        body.append("signature", signatureFile, "signature.png");
         // 證件只傳裁切結果；其他附件只傳目前啟用欄位，避免夾帶切換選項前的舊檔。
         for (const field of fields) if (!field.disabled && field.type !== "file") body.append(field.id, field.value);
         for (const id of ["id-front", "id-back"]) body.append(id, await crops.getFile(id));
@@ -349,46 +466,45 @@ applicationForm.addEventListener("submit", async event => {
             if (field.disabled || field.type !== "file" || ["id-front", "id-back"].includes(field.id)) continue;
             for (const file of field.files) body.append(field.id, file);
         }
-        if ([...body.values()].filter(value => value instanceof Blob).reduce((sum, file) => sum + file.size, 0) > 100 * 1024 * 1024) {
+        const maximumTotalMb = Number(applicationForm.dataset.maxAttachmentMb);
+        if ([...body.values()].filter(value => value instanceof Blob).reduce((sum, file) => sum + file.size, 0) > maximumTotalMb * 1024 * 1024) {
             const field = document.getElementById("transcript");
-            field.setCustomValidity("所有附件合計不得超過 100 MB（含裁切後的證件圖片）。");
+            field.setCustomValidity(`所有附件合計不得超過 ${maximumTotalMb} MB。`);
             showFieldError(field);
             updateSummary();
-            summary.focus();
+            errorList.querySelector("a")?.click();
             status.textContent = "請減少附件總大小後重新檢查。";
             return;
         }
         body.append("flow", document.getElementById("flow").value);
         body.append("__RequestVerificationToken", applicationForm.querySelector('[name="__RequestVerificationToken"]').value);
         const response = await fetch("/Exam?handler=Check", { method: "POST", body });
-        if (response.status === 413 || response.status === 400) throw new Error("附件大小或送出格式不符限制；成績單單檔限 25 MB、其他附件單檔限 10 MB、合計限 100 MB，必要時重新整理後重試。");
+        if (response.status === 413 || response.status === 400) throw new Error("附件大小或送出格式不符，請確認各欄位上限，必要時重新整理後重試。");
         // 成功時接收 PDF 二進位內容，錯誤時仍沿用 JSON 欄位錯誤，避免把大 PDF 轉成 Base64。
         const result = response.ok && response.headers.get("Content-Type")?.startsWith("application/pdf")
-            ? { pdf: await response.blob(), pages: response.headers.get("X-Transcript-Pages"), message: "資料與附件檢查通過，成績單已合併，可於成績單區下載確認；簽名尚未送至後端驗證，報名資料未儲存。" }
+            ? { pdf: await response.blob(), pages: response.headers.get("X-Transcript-Pages"), message: "資料、附件及簽名檢查通過。可在成績單區下載合併 PDF。報名資料未儲存。" }
             : await response.json();
         if (revision !== requestRevision) {
             status.textContent = "資料已變更，請重新檢查。";
         } else {
             if (result.pdf) {
+                // 只有這次請求通過後端檢查，而且表單未再變更，才顯示確認視窗。
                 mergedTranscriptUrl = URL.createObjectURL(result.pdf);
                 mergedTranscript.href = mergedTranscriptUrl;
                 mergedTranscript.textContent = `下載合併成績單（${result.pages} 頁）`;
                 mergedTranscript.hidden = false;
+                openApplicationReview(body);
             }
             status.textContent = result.message ?? "後端檢查失敗，請重新整理後重試。";
-            for (const [id, message] of Object.entries(result.errors ?? {})) {
-                const field = fields.find(item => item.id === id);
-                if (field) { field.setCustomValidity(message); showFieldError(field); }
-            }
-            if (!updateSummary()) summary.focus();
+            showServerErrors(result.errors);
         }
     } catch (error) {
-        status.textContent = error.message.startsWith("附件大小或送出格式不符限制") ? error.message : "後端檢查未完成，資料未儲存，請稍後重試。";
+        status.textContent = error.message.startsWith("附件大小或送出格式不符") ? error.message : "後端檢查未完成，資料未儲存，請稍後重試。";
     } finally {
         button.disabled = false;
     }
     status.hidden = false;
-    status.focus();
+    if (!applicationReview.open && summary.hidden) status.focus();
 });
 applicationForm.noValidate = true;
 loadPostalData();

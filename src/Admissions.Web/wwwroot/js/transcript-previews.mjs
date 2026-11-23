@@ -1,7 +1,7 @@
 ﻿let pdfLibrary;
 
-async function drawThumbnail(file, canvas) {
-    if (file.size === 0 || file.size > 25 * 1024 * 1024) throw new Error("請選擇非空且不超過 25 MB 的檔案。");
+async function drawThumbnail(file, canvas, maximumMb) {
+    if (file.size === 0 || file.size > maximumMb * 1024 * 1024) throw new Error(`請選擇非空且不超過 ${maximumMb} MB 的檔案。`);
     if (await file.slice(0, 5).text() === "%PDF-") {
         // PDF.js 在本機瀏覽器繪製第一頁；原始 PDF 不會被替換或壓縮。
         pdfLibrary ??= import("/vendor/pdfjs/pdf.mjs");
@@ -120,7 +120,7 @@ export function setupTranscriptPreviews(input, list, count) {
         queue = queue.then(async () => {
             if (item.removed) return;
             try {
-                const description = await drawThumbnail(file, canvas);
+                const description = await drawThumbnail(file, canvas, Number(input.dataset.maxMb));
                 if (item.removed) return;
                 previewStatus.textContent = description;
                 canvas.hidden = false;

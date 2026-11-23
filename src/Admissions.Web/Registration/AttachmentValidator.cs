@@ -6,9 +6,17 @@ namespace Admissions.Web.Registration;
 
 public static class AttachmentValidator
 {
-    public const long MaxTotalBytes = 100 * 1024 * 1024;
-    public const long MaxTranscriptBytes = 25 * 1024 * 1024;
-    public const int MaxTranscripts = 10;
+    public const int BytesPerMegabyte = 1024 * 1024;
+    public const int MaxTranscripts = 6;
+    public const int MaxTranscriptMb = 10;
+    public const int MaxResumeMb = 20;
+    public const int MaxProofMb = 5;
+    public const int MaxVerifiedEducationMb = 10;
+    public const long MaxTranscriptBytes = MaxTranscriptMb * BytesPerMegabyte;
+    // 國外學歷和居留證證明互斥。取額度較大的國外學歷組合，加上簽名上限。
+    public const int MaxTotalMb = 2 * IdentityImageValidator.MaxFileMb + MaxTranscripts * MaxTranscriptMb
+        + MaxResumeMb + MaxProofMb + MaxVerifiedEducationMb + SignatureValidator.MaxMb;
+    public const long MaxTotalBytes = MaxTotalMb * BytesPerMegabyte;
     public const int MaxPdfPages = 50;
 
     public static async Task<Dictionary<string, string>> ValidateAsync(IFormCollection form, CancellationToken cancellationToken)
@@ -16,7 +24,7 @@ public static class AttachmentValidator
         var errors = new Dictionary<string, string>();
         if (form.Files.Sum(file => file.Length) > MaxTotalBytes)
         {
-            errors["transcript"] = "所有附件合計不得超過 100 MB（含裁切後的證件圖片）。";
+            errors["transcript"] = $"所有附件合計不得超過 {MaxTotalMb} MB。";
             return errors;
         }
 
@@ -33,11 +41,13 @@ public static class AttachmentValidator
             ["entry-exit"] = foreign ? 1 : 0,
             ["verified-education"] = foreign ? 1 : 0
         };
-        if (form.Files.Any(file => file.Name is not ("id-front" or "id-back") && !limits.ContainsKey(file.Name)))
+        if (form.Files.Any(file => file.Name is not ("id-front" or "id-back" or SignatureValidator.Field) && !limits.ContainsKey(file.Name)))
         {
             errors["transcript"] = "收到不支援的附件欄位，請重新整理後重試。";
             return errors;
         }
+        var signatureError = await SignatureValidator.ValidateAsync(form.Files.GetFiles(SignatureValidator.Field), cancellationToken);
+        if (signatureError is not null) errors[SignatureValidator.Field] = signatureError;
         foreach (var pair in await IdentityImageValidator.ValidateAsync(form.Files, cancellationToken)) errors.Add(pair.Key, pair.Value);
         foreach (var (field, maximum) in limits)
         {
@@ -49,7 +59,7 @@ public static class AttachmentValidator
             }
             if (files.Count == 0 || files.Count > maximum)
             {
-                errors[field] = maximum == 1 ? "請提供一個附件檔案。" : "請提供 1 至 10 份歷年成績單。";
+                errors[field] = maximum == 1 ? "請提供一個附件檔案。" : $"請提供 1 至 {MaxTranscripts} 份歷年成績單。";
                 continue;
             }
             for (var index = 0; index < files.Count; index++)
@@ -57,9 +67,16 @@ public static class AttachmentValidator
                 cancellationToken.ThrowIfCancellationRequested();
                 var file = files[index];
                 string? error;
-                var maximumBytes = field == "transcript" ? MaxTranscriptBytes : IdentityImageValidator.MaxFileBytes;
+                var maximumMb = field switch
+                {
+                    "transcript" => MaxTranscriptMb,
+                    "resume-file" => MaxResumeMb,
+                    "verified-education" => MaxVerifiedEducationMb,
+                    _ => MaxProofMb
+                };
+                var maximumBytes = maximumMb * BytesPerMegabyte;
                 if (file.Length == 0 || file.Length > maximumBytes)
-                    error = $"檔案不得為空，且單檔不得超過 {maximumBytes / 1024 / 1024} MB。";
+                    error = $"檔案不得為空，且單檔不得超過 {maximumMb} MB。";
                 else
                 {
                     using var stream = file.OpenReadStream();
