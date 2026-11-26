@@ -13,4 +13,7 @@
     <PackageReference Include="SkiaSharp" Version="4.157.0" />
     <PackageReference Include="SkiaSharp.NativeAssets.Linux.NoDependencies" Version="4.157.0" />
   </ItemGroup>
+  <ItemGroup>
+    <None Update="Assets/Fonts/OFL.txt" CopyToPublishDirectory="PreserveNewest" />
+  </ItemGroup>
 </Project>

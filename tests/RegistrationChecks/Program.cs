@@ -283,25 +283,138 @@ else if (args.Length > 0)
         Check(submitted.Count(response => response.StatusCode == HttpStatusCode.Created) == 1
            && submitted.Count(response => response.StatusCode == HttpStatusCode.OK) == 1,
             $"同一識別碼並行送出應只建檔一次：{firstSubmission.StatusCode}, {secondSubmission.StatusCode}");
-        async Task<string?> Number(HttpResponseMessage response)
+        async Task<(string? Number, string? Url)> Submission(HttpResponseMessage response)
         {
             using var json = JsonDocument.Parse(await response.Content.ReadAsStringAsync());
-            return json.RootElement.GetProperty("applicationId").GetString();
+            return (json.RootElement.GetProperty("applicationId").GetString(), json.RootElement.GetProperty("redirectUrl").GetString());
         }
-        var applicationId = await Number(firstSubmission);
+        var result = await Submission(firstSubmission);
+        var applicationId = result.Number;
         Check(long.TryParse(applicationId, out var id) && id > 0, "正式送出未回傳報名編號。");
-        Check(await Number(secondSubmission) == applicationId, "並行重送未回傳同一報名編號。");
+        Check(result.Url?.StartsWith("/MyApplication?key=") == true, "正式送出未回傳本人頁網址。");
+        Check(await Submission(secondSubmission) == result, "並行重送未回傳同一報名結果。");
+        string QueryCode(string page) => Regex.Match(page, "id=\"application-query-code\"[^>]*value=\"([^\"]+)\"").Groups[1].Value;
+        using var initialPage = await client.GetAsync(result.Url);
+        if (args.Contains("--expect-expired-query-code"))
+        {
+            using var expiredReceipt = await client.GetAsync(result.Url + "&handler=Receipt");
+            Check(initialPage.StatusCode == HttpStatusCode.Redirect
+                && initialPage.Headers.Location?.ToString().Contains("expired=true", StringComparison.OrdinalIgnoreCase) == true
+                && expiredReceipt.StatusCode == HttpStatusCode.NotFound, "首次交付到期後仍可直接查看或下載。");
+            return;
+        }
+        var initialPageHtml = await initialPage.Content.ReadAsStringAsync();
+        var initialCode = QueryCode(initialPageHtml);
+        Check(initialPage.StatusCode == HttpStatusCode.OK
+            && Regex.IsMatch(initialCode, @"\A[2-9A-HJ-NP-Z]{4}(-[2-9A-HJ-NP-Z]{4}){2}\z"), "首次查詢碼格式不符。");
+        using var initialJson = JsonDocument.Parse(await firstSubmission.Content.ReadAsStringAsync());
+        Check(!initialJson.RootElement.TryGetProperty("queryCode", out _),
+            "送出 JSON 不應包含查詢碼。");
         using var retry = await PostApplication("Submit", signedPng, documents);
-        Check(retry.StatusCode == HttpStatusCode.OK && await Number(retry) == applicationId,
+        Check(retry.StatusCode == HttpStatusCode.OK && await Submission(retry) == result,
             "回覆遺失後重送未取得原報名編號。");
+
+        using var owned = await client.GetAsync(result.Url);
+        var html = WebUtility.HtmlDecode(await owned.Content.ReadAsStringAsync());
+        Check(QueryCode(html) == initialCode, "同次重送後的查詢碼狀態或內容改變。");
+        var firstChoice = html.IndexOf("資訊工程學系（示範）", StringComparison.Ordinal);
+        var secondChoice = html.IndexOf("電機工程學系（示範）", StringComparison.Ordinal);
+        Check(owned.StatusCode == HttpStatusCode.OK && owned.Headers.CacheControl?.NoStore == true
+            && html.Contains("id=\"main-content\"") && html.Contains($"<strong>{applicationId}</strong>")
+            && firstChoice >= 0 && secondChoice > firstChoice,
+            "本人頁未顯示正確編號、志願順序或禁止快取。");
+
+        var receiptLink = Regex.Match(html, "href=\"([^\"]+)\">下載報名憑證</a>");
+        Check(receiptLink.Success, "首次交付期間應提供報名憑證連結。");
+        var receiptUrl = receiptLink.Groups[1].Value;
+        using var receipt = await client.GetAsync(receiptUrl);
+        {
+            var receiptBytes = await receipt.Content.ReadAsByteArrayAsync();
+            Check(receiptLink.Success && receipt.StatusCode == HttpStatusCode.OK
+                && receipt.Headers.CacheControl?.NoStore == true
+                && receipt.Content.Headers.ContentType?.MediaType == "application/pdf"
+                && receipt.Content.Headers.ContentDisposition?.DispositionType == "attachment"
+                && receipt.Content.Headers.ContentDisposition.FileNameStar == $"報名憑證-{applicationId}.pdf",
+                "報名憑證的檔名、格式或快取規則不符。");
+            using var receiptPdf = UglyToad.PdfPig.PdfDocument.Open(receiptBytes);
+            Check(receiptPdf.NumberOfPages == 1 && receiptPdf.Information.Title == "招生報名憑證", "報名憑證頁數或標題不符。");
+            var receiptText = receiptPdf.GetPage(1).Text;
+            Check(receiptText.Contains("報名編號" + applicationId) && receiptText.Contains("查詢碼" + initialCode)
+                && receiptText.Contains("請等待承辦單位審核") && receiptText.Contains("由首頁登入")
+                && receiptText.Contains("未通過審核，請依頁面提示補件")
+                && !receiptText.Contains(data["identifier"]) && !receiptText.Contains(data["birth-date"]),
+                "報名憑證文字缺漏、查詢碼無法擷取或包含多餘個資。");
+            if (Environment.GetEnvironmentVariable("ADMISSIONS_RECEIPT_PREVIEW_PATH") is string previewPath)
+                System.IO.File.WriteAllBytes(previewPath, receiptBytes);
+        }
+
+        using var anonymous = new HttpClient(new HttpClientHandler { AllowAutoRedirect = false }) { BaseAddress = client.BaseAddress };
+        using var sharedUrl = await anonymous.GetAsync(result.Url);
+        using var sharedReceipt = await anonymous.GetAsync(receiptUrl);
+        using var unknownKey = await client.GetAsync($"/MyApplication?key={Guid.NewGuid():D}");
+        Check(sharedUrl.StatusCode == HttpStatusCode.Redirect && unknownKey.StatusCode == HttpStatusCode.Redirect
+            && sharedReceipt.StatusCode == HttpStatusCode.Redirect && sharedReceipt.Content.Headers.ContentDisposition is null,
+            "沒有本次 Session 授權時不可檢視報名或下載憑證。");
+        Check(!((await sharedUrl.Content.ReadAsStringAsync()).Contains("application-query-code")
+            || (await unknownKey.Content.ReadAsStringAsync()).Contains("application-query-code")),
+            "無權限的回應不應帶有查詢碼欄位。");
         var changedDocuments = documents.ToArray();
         changedDocuments[^1] = ("transcript", png);
         using var changed = await PostApplication("Submit", signedPng, changedDocuments);
         Check(changed.StatusCode == HttpStatusCode.Conflict, "同一識別碼帶不同成績單未拒絕。");
+        var originalSubmissionKey = body["submission-key"];
         body["submission-key"] = Guid.NewGuid().ToString("D");
         using var duplicateSubmission = await PostApplication("Submit", signedPng, documents);
         Check(duplicateSubmission.StatusCode == HttpStatusCode.Conflict, "既有證號唯一限制未拒絕第二筆報名。");
-        Console.WriteLine($"正式送出 HTTP 驗證通過：並行及依序重送均取回原編號 {applicationId}，改檔或另開送出回 409。");
+        body["submission-key"] = originalSubmissionKey;
+
+        if (args.Contains("--verify-delivery-expiry"))
+        {
+            // 隔離資料庫會縮短此筆交付期限；等待背景掃過，此期間學生沒有開啟頁面。
+            var deadlineValue = Regex.Match(initialPageHtml, "data-first-delivery-until=\"([^\"]+)\"").Groups[1].Value;
+            Check(DateTimeOffset.TryParse(deadlineValue, out var deadline) && deadline <= DateTimeOffset.UtcNow.AddSeconds(30),
+                "逾期驗收需在隔離資料庫將首次交付期限設得較短。");
+            var wait = deadline.AddSeconds(65) - DateTimeOffset.UtcNow;
+            if (wait > TimeSpan.Zero) await Task.Delay(wait);
+            using var expiredPage = await client.GetAsync(result.Url);
+            using var expiredReceipt = await client.GetAsync(receiptUrl);
+            using var expiredRetry = await PostApplication("Submit", signedPng, documents);
+            Check(expiredPage.StatusCode == HttpStatusCode.Redirect
+                && expiredPage.Headers.Location?.ToString().Contains("expired=true", StringComparison.OrdinalIgnoreCase) == true
+                && expiredReceipt.StatusCode == HttpStatusCode.NotFound
+                && expiredRetry.StatusCode == HttpStatusCode.OK && await Submission(expiredRetry) == result,
+                $"到期後應關閉原頁及憑證入口，重送仍只回原報名結果：頁面 {expiredPage.StatusCode} → {expiredPage.Headers.Location}、憑證 {expiredReceipt.StatusCode}、重送 {expiredRetry.StatusCode}。");
+            using var retryPage = await client.GetAsync(result.Url);
+            Check(retryPage.StatusCode == HttpStatusCode.Redirect, "重送後不可續期。");
+        }
+
+        var homeToken = Token(await anonymous.GetStringAsync("/"));
+        Task<HttpResponseMessage> Login(string identifier, string code, string csrf)
+            => anonymous.PostAsync("/?handler=Login", new FormUrlEncodedContent(new Dictionary<string, string>
+                { ["identityNumber"] = identifier, ["queryCode"] = code, ["__RequestVerificationToken"] = csrf }));
+        var loginIdentifier = data["identifier"].ToLowerInvariant();
+        using var noCsrf = await Login(loginIdentifier, initialCode, "");
+        Check(noCsrf.StatusCode == HttpStatusCode.BadRequest && !noCsrf.Headers.Contains("Set-Cookie"), "登入防偽驗證失效。");
+        using var wrongCode = await Login(loginIdentifier, new string('A', 12) == initialCode.Replace("-", "")
+            ? new string('B', 12) : new string('A', 12), homeToken);
+        using var missingApplication = await Login("A800000014", initialCode, homeToken);
+        Check(wrongCode.StatusCode == HttpStatusCode.BadRequest && missingApplication.StatusCode == HttpStatusCode.BadRequest
+            && WebUtility.HtmlDecode(await wrongCode.Content.ReadAsStringAsync()).Contains("證件號碼或查詢碼不正確")
+            && WebUtility.HtmlDecode(await missingApplication.Content.ReadAsStringAsync()).Contains("證件號碼或查詢碼不正確"),
+            "登入失敗應使用相同的錯誤訊息。");
+        using var login = await Login(loginIdentifier, initialCode.ToLowerInvariant().Replace("-", ""), homeToken);
+        Check(login.StatusCode == HttpStatusCode.Redirect && login.Headers.Location?.ToString() == "/MyApplication", "正確查詢碼未登入。");
+        var signedInPage = await anonymous.GetStringAsync("/MyApplication?applicationId=999999");
+        Check(signedInPage.Contains($"<strong>{applicationId}</strong>") && QueryCode(signedInPage).Length == 0
+            && !signedInPage.Contains("下載報名憑證"), "登入後應只看到該筆報名，不再交付查詢碼。");
+        using var signedInReceipt = await anonymous.GetAsync(receiptUrl);
+        Check(signedInReceipt.StatusCode == HttpStatusCode.Redirect, "只有登入 Cookie 不可使用原交付網址下載。");
+        using var logout = await anonymous.PostAsync("/MyApplication?handler=Logout",
+            new FormUrlEncodedContent(new Dictionary<string, string> { ["__RequestVerificationToken"] = Token(signedInPage) }));
+        using var afterLogout = await anonymous.GetAsync("/MyApplication");
+        Check(logout.StatusCode == HttpStatusCode.Redirect && afterLogout.StatusCode == HttpStatusCode.Redirect,
+            "登出後仍可看報名。");
+        Console.WriteLine($"正式送出及首頁登入通過：原編號 {applicationId}，本人資料隔離、重送與登出均符合。");
     }
 }
 

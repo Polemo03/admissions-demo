@@ -1,0 +1,75 @@
+﻿@page
+@model Admissions.Web.Pages.MyApplicationModel
+@{
+    Layout = "_Layout";
+    ViewData["Title"] = "我的報名";
+}
+
+<h1>我的報名</h1>
+<p id="application-result" data-first-delivery-until="@Model.FirstDeliveryDeadline?.ToString("O")">@(Model.FirstDelivery ? "報名完成。" : "")報名編號：<strong>@Model.ApplicationId</strong></p>
+@if (Model.QueryCode is string queryCode)
+{
+    <label for="application-query-code">查詢碼</label>
+    <input id="application-query-code" type="text" value="@queryCode" readonly />
+    <button id="copy-query-code" type="button">複製查詢碼</button>
+    @if (Model.ReceiptUrl is string receiptUrl)
+    {
+        <a class="button button-primary" href="@receiptUrl">下載報名憑證</a>
+    }
+    <span id="copy-query-code-status" role="status"></span>
+    <p>請在報名後 10 分鐘內下載報名憑證或保存查詢碼。期限結束後，請從首頁登入查詢。</p>
+}
+else if (Model.FirstDelivery)
+{
+    <p>查詢碼目前無法顯示。如未能保存，請聯絡承辦人。</p>
+}
+
+<h2>已填志願</h2>
+<ol id="saved-choices">
+    @foreach (var choice in Model.Choices)
+    {
+        <li>@choice</li>
+    }
+</ol>
+
+<p><a href="/">返回首頁</a></p>
+@if (!Model.FirstDelivery)
+{
+    <form method="post" action="/MyApplication?handler=Logout">
+        @Html.AntiForgeryToken()
+        <button type="submit" class="button button-secondary">登出</button>
+    </form>
+}
+
+@section Scripts {
+    @if (Model.QueryCode is not null)
+    {
+        <script type="module">
+            const code = document.querySelector("#application-query-code");
+            const status = document.querySelector("#copy-query-code-status");
+            document.querySelector("#copy-query-code").addEventListener("click", async () => {
+                try {
+                    await navigator.clipboard.writeText(code.value);
+                    status.textContent = "已複製查詢碼。";
+                } catch {
+                    code.focus();
+                    code.select();
+                    status.textContent = "已選取查詢碼，請手動複製。";
+                }
+            });
+        </script>
+    }
+    @if (Model.FirstDeliveryDeadline is not null)
+    {
+        <script type="module">
+            const deadline = Date.parse(document.querySelector("#application-result").dataset.firstDeliveryUntil);
+            if (Number.isFinite(deadline)) {
+                const leaveExpiredPage = () => {
+                    if (Date.now() >= deadline) window.location.replace("/?expired=true#student-login");
+                };
+                window.setTimeout(leaveExpiredPage, Math.max(0, deadline - Date.now()));
+                window.addEventListener("pageshow", leaveExpiredPage);
+            }
+        </script>
+    }
+}

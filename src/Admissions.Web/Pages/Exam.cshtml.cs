@@ -1,5 +1,6 @@
 ﻿using Admissions.Web.Registration;
 using Admissions.Web.Storage;
+using Microsoft.AspNetCore.DataProtection;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.Mvc.RazorPages;
 using System.Text.Json;
@@ -10,7 +11,7 @@ namespace Admissions.Web.Pages;
 [RequestSizeLimit(AttachmentValidator.MaxTotalBytes + AttachmentValidator.BytesPerMegabyte)]
 [RequestFormLimits(MultipartBodyLengthLimit = AttachmentValidator.MaxResumeMb * AttachmentValidator.BytesPerMegabyte + 65536, ValueLengthLimit = 262144, ValueCountLimit = 128)]
 public class ExamModel(IConfiguration config, IWebHostEnvironment environment,
-    NpgsqlDataSource database, PrivateFileStore storage, ILogger<ExamModel> logger) : PageModel
+    NpgsqlDataSource database, PrivateFileStore storage, IDataProtectionProvider protection, ILogger<ExamModel> logger) : PageModel
 {
     public string Flow { get; private set; } = "";
     private string Semester => config["Admissions:Semester"] ?? "DEMO";
@@ -74,9 +75,9 @@ public class ExamModel(IConfiguration config, IWebHostEnvironment environment,
             {
                 try
                 {
-                    var id = await ApplicationWriter.SaveAsync(database, storage, logger, Semester, attempt, data,
+                    var id = await ApplicationWriter.SaveAsync(database, storage, protection, logger, Semester, attempt, data,
                         form.Files, merged.Content, cancellationToken);
-                    return SubmissionResult(id, StatusCodes.Status201Created);
+                    return SubmissionResult(attempt, id, StatusCodes.Status201Created);
                 }
                 catch (PostgresException ex) when (ex.SqlState == PostgresErrorCodes.UniqueViolation
                     && ex.ConstraintName is "applications_identity_unique" or "applications_submission_unique")
@@ -127,16 +128,19 @@ public class ExamModel(IConfiguration config, IWebHostEnvironment environment,
             var existing = await ApplicationWriter.FindSubmissionAsync(database, attempt, verificationToken ?? cancellationToken);
             if (existing is not { } saved) return null;
             if (saved.Fingerprint.AsSpan().SequenceEqual(attempt.Fingerprint))
-                return SubmissionResult(saved.Id, StatusCodes.Status200OK);
+                return SubmissionResult(attempt, saved.Id, StatusCodes.Status200OK);
             return new JsonResult(new { message = "送出內容已變更，請返回修改並重新檢查資料。" })
             { StatusCode = StatusCodes.Status409Conflict };
         }
     }
 
-    private JsonResult SubmissionResult(long id, int statusCode)
+    private JsonResult SubmissionResult(SubmissionAttempt attempt, long id, int statusCode)
     {
+        // 只有已提交或核對成功的送出能取得 Session 內的本人存取權。
+        var applicationId = id.ToString(System.Globalization.CultureInfo.InvariantCulture);
+        HttpContext.Session.SetString(MyApplicationModel.AccessKey(attempt.Key), applicationId);
         Response.Headers.CacheControl = "no-store";
-        return new JsonResult(new { applicationId = id.ToString(System.Globalization.CultureInfo.InvariantCulture) })
+        return new JsonResult(new { applicationId, redirectUrl = Url.Page("/MyApplication", new { key = attempt.Key }) })
         { StatusCode = statusCode };
     }
 }

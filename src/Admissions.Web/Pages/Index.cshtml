@@ -1,4 +1,5 @@
 ﻿@page
+@model Admissions.Web.Pages.IndexModel
 @{
     Layout = "_Layout";
     ViewData["Title"] = "報名首頁";
@@ -19,6 +20,29 @@
 <section class="panel" aria-labelledby="apply-title">
     <h2 id="apply-title">填寫報名資料</h2>
     <p>報名流程：閱讀個資告知 → 填寫資料 → 確認送出。</p>
-    <p class="availability-note">目前可預覽基本資料、聯絡資料、緊急聯絡人、報考資格與學歷及志願選填，尚未開放報名送出及查詢。</p>
     <div class="apply-action"><a class="button button-primary" href="/Agree">開始報名</a></div>
+</section>
+
+<section class="panel" id="student-login" aria-labelledby="student-login-title">
+    <h2 id="student-login-title">查詢報名</h2>
+    @if (Model.AccessExpired)
+    {
+        <p role="status">報名完成頁的限時查閱已結束，請用報名時填寫的證件號碼及已保存的查詢碼登入。</p>
+    }
+    @if (Model.LoginError is string loginError)
+    {
+        <p role="alert">@loginError</p>
+    }
+    <form method="post" action="/?handler=Login#student-login">
+        @Html.AntiForgeryToken()
+        <p>
+            <label for="login-identity-number">證件號碼</label>
+            <input id="login-identity-number" name="identityNumber" maxlength="10" autocomplete="off" autocapitalize="characters" spellcheck="false" required />
+        </p>
+        <p>
+            <label for="login-query-code">查詢碼</label>
+            <input id="login-query-code" name="queryCode" type="password" autocomplete="current-password" maxlength="32" required />
+        </p>
+        <button class="button button-primary" type="submit">登入</button>
+    </form>
 </section>

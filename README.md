@@ -71,6 +71,11 @@ Get-Content database/003_applications.sql -Raw -Encoding Unicode | docker compos
 Get-Content database/004_documents.sql -Raw -Encoding Unicode | docker compose -f docker_compose.yml exec -T db psql -v ON_ERROR_STOP=1 -U admissions -d admissions
 Get-Content database/005_application_writes.sql -Raw -Encoding Unicode | docker compose -f docker_compose.yml exec -T db psql -v ON_ERROR_STOP=1 -U admissions -d admissions
 Get-Content database/006_submission_replay.sql -Raw -Encoding Unicode | docker compose -f docker_compose.yml exec -T db psql -v ON_ERROR_STOP=1 -U admissions -d admissions
+Get-Content database/007_application_summary.sql -Raw -Encoding Unicode | docker compose -f docker_compose.yml exec -T db psql -v ON_ERROR_STOP=1 -U admissions -d admissions
+Get-Content database/008_application_query_code.sql -Raw -Encoding Unicode | docker compose -f docker_compose.yml exec -T db psql -v ON_ERROR_STOP=1 -U admissions -d admissions
+Get-Content database/009_student_login.sql -Raw -Encoding Unicode | docker compose -f docker_compose.yml exec -T db psql -v ON_ERROR_STOP=1 -U admissions -d admissions
+Get-Content database/010_query_code_delivery_cleanup.sql -Raw -Encoding Unicode | docker compose -f docker_compose.yml exec -T db psql -v ON_ERROR_STOP=1 -U admissions -d admissions
+Get-Content database/011_student_login_identity.sql -Raw -Encoding Unicode | docker compose -f docker_compose.yml exec -T db psql -v ON_ERROR_STOP=1 -U admissions -d admissions
 Get-Content database/verify_departments.sql -Raw -Encoding Unicode | docker compose -f docker_compose.yml exec -T db psql -v ON_ERROR_STOP=1 -U admissions -d admissions
 Get-Content database/verify_applications.sql -Raw -Encoding Unicode | docker compose -f docker_compose.yml exec -T db psql -v ON_ERROR_STOP=1 -U admissions -d admissions
 Get-Content database/verify_documents.sql -Raw -Encoding Unicode | docker compose -f docker_compose.yml exec -T db psql -v ON_ERROR_STOP=1 -U admissions -d admissions
@@ -78,13 +83,19 @@ Get-Content database/verify_documents.sql -Raw -Encoding Unicode | docker compos
 
 前四個命令分別建立系所表、設定網站專用帳號、建立報名與志願表及文件版本表。後三個是驗證命令，使用原始 DEMO 示範資料及虛構資料，測試資料在交易中回復；報名及文件測試以負數測試 ID 避免消耗正式編號。這些命令需依序手動執行，不會因啟動容器自動執行；首次執行前應等資料庫啟動完成。`DEMO` 是暫定測試學期。調整 APP_DB_PASSWORD 後須先重新建立 db 容器以更新其環境，再執行第二個命令更新資料庫角色密碼，最後重新建立 web 容器，否則可能無法連線。
 
-既有部署請依序套用尚未執行的 migration 至 006_submission_replay，再更新網站。005 調整文件大小約束並授予正式寫入權限，006 新增辨識重送所需的欄位與唯一約束。
+既有部署請依序套用尚未執行的 migration 至 011_student_login_identity，再更新網站。009 授權登入讀取查詢碼雜湊。010 調整首次交付期限和背景清理權限。011 授權按學期及證件號碼查找報名。
 
 私有附件儲存基礎已加入 PrivateFileStore：由系統產生不含證號的隨機儲存鍵，以串流保存並計算 SHA-256，單次檔案寫入失敗時清除該份半成品。檔案不加密；SHA-256 只是內容摘要。此層只儲存上層已驗證的內容，本身不判斷圖片或 PDF 是否有效，也不檢查學生身分；正式送出才呼叫此儲存層並寫入文件第 1 版，查詢下載端點待做。內部儲存測試可用 `dotnet run --project tests/StorageChecks/StorageChecks.csproj` 執行。檔案／SQL 失敗協調、重啟孤兒檔清理與還原演練仍待整合，不應視為已完成。
 
 第二個命令會更新同名 admissions_web 角色的密碼；若資料庫原已存在此角色，應先確認它是此 Demo 的專用角色。此腳本會拒絕具超級使用者等高權限屬性的同名角色，但不會移除角色既有的其他授權或角色成員資格。正式部署應另外審核完整權限。
 
 ## 檢查與停止
+
+### 報名憑證 PDF
+
+送出成功後，原報名流程可在建檔起 10 分鐘內取得查詢碼及 PDF。同次重送沿用原截止時間。學生可用報名時的證件號碼及憑證上的查詢碼從首頁登入，目前只開放招生學期的報名。網站啟動時及運作期間每分鐘清空已過期的加密副本與截止時間，保留登入用雜湊。
+
+憑證由既有 PDFsharp 6.2.4 產生。Docker 建置時下載並校驗 [Noto Sans CJK TC 2.004](https://github.com/notofonts/noto-cjk/blob/Sans2.004/Sans/Variable/TTF/NotoSansCJKtc-VF.ttf)，以 FontTools 4.61.1 固定為 Regular 字重並保留字形。網站直接讀取容器內的字型檔。若用 `dotnet run` 啟動網站，可用環境變數 `Pdf__FontPath` 指向本機的靜態 TrueType 字型檔絕對路徑。字型授權見 `src/Admissions.Web/Assets/Fonts/OFL.txt`。
 
 ### 以 pgAdmin 查看資料庫（選用）
 

@@ -1,9 +1,30 @@
 ﻿using Microsoft.AspNetCore.DataProtection;
 
+using System.Threading.RateLimiting;
+using Microsoft.AspNetCore.Authentication.Cookies;
 using Microsoft.AspNetCore.StaticFiles;
 
 var builder = WebApplication.CreateBuilder(args);
+Admissions.Web.Registration.ApplicationReceiptPdf.ConfigureFont(builder.Configuration["Pdf:FontPath"]
+    ?? Path.Combine(builder.Environment.ContentRootPath, "fonts", "NotoSansCJKtc-Regular.ttf"));
 builder.Services.AddRazorPages();
+builder.Services.AddAuthentication(CookieAuthenticationDefaults.AuthenticationScheme).AddCookie(options =>
+{
+    options.Cookie.Name = "Admissions.Student";
+    options.Cookie.SameSite = SameSiteMode.Strict;
+    options.ExpireTimeSpan = TimeSpan.FromHours(2);
+    options.SlidingExpiration = false;
+});
+builder.Services.AddRateLimiter(options =>
+{
+    options.RejectionStatusCode = StatusCodes.Status429TooManyRequests;
+    options.OnRejected = (context, token) => new ValueTask(
+        context.HttpContext.Response.WriteAsync("登入嘗試過於頻繁，請稍後再試。", token));
+    options.AddPolicy("student-login", context => HttpMethods.IsPost(context.Request.Method)
+        ? RateLimitPartition.GetFixedWindowLimiter(context.Connection.RemoteIpAddress?.ToString() ?? "local", _ =>
+            new FixedWindowRateLimiterOptions { PermitLimit = 10, Window = TimeSpan.FromMinutes(1) })
+        : RateLimitPartition.GetNoLimiter("read"));
+});
 builder.Services.AddDistributedMemoryCache();
 builder.Services.AddSession(options =>
 {
@@ -32,6 +53,7 @@ var connectionString = new Npgsql.NpgsqlConnectionStringBuilder
     Username = db["Username"], Password = db["Password"]
 };
 builder.Services.AddSingleton(Npgsql.NpgsqlDataSource.Create(connectionString.ConnectionString));
+builder.Services.AddHostedService<Admissions.Web.Registration.QueryCodeDeliveryCleanup>();
 builder.Services.AddDataProtection()
     .PersistKeysToFileSystem(new DirectoryInfo(Path.Combine(builder.Environment.ContentRootPath, "data", "keys")))
     .SetApplicationName("Personal.Admissions");
@@ -42,7 +64,10 @@ var staticContentTypes = new FileExtensionContentTypeProvider();
 staticContentTypes.Mappings[".bcmap"] = "application/octet-stream";
 staticContentTypes.Mappings[".pfb"] = "application/octet-stream";
 app.UseStaticFiles(new StaticFileOptions { ContentTypeProvider = staticContentTypes });
+app.UseRouting();
+app.UseRateLimiter();
 app.UseSession();
+app.UseAuthentication();
 app.MapRazorPages();
 // 只讀取伺服器設定的招生學期；學生不能自行指定其他學期。
 app.MapGet("/api/departments", async (Npgsql.NpgsqlDataSource dataSource, IConfiguration config, ILogger<Program> logger, CancellationToken cancellationToken) =>

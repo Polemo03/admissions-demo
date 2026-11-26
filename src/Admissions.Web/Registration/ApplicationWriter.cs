@@ -1,5 +1,6 @@
 ﻿using System.Text;
 using Admissions.Web.Storage;
+using Microsoft.AspNetCore.DataProtection;
 using Npgsql;
 
 namespace Admissions.Web.Registration;
@@ -18,7 +19,7 @@ internal static class ApplicationWriter
         return await reader.ReadAsync(cancellationToken) ? (reader.GetInt64(0), reader.GetFieldValue<byte[]>(1)) : null;
     }
 
-    internal static async Task<long> SaveAsync(NpgsqlDataSource database, PrivateFileStore storage,
+    internal static async Task<long> SaveAsync(NpgsqlDataSource database, PrivateFileStore storage, IDataProtectionProvider protection,
         ILogger logger, string semester, SubmissionAttempt attempt, IReadOnlyDictionary<string, string> data,
         IFormFileCollection files, byte[] mergedTranscript, CancellationToken cancellationToken)
     {
@@ -35,7 +36,8 @@ internal static class ApplicationWriter
                 telephone, mobile, email, city, district, postal_code, address,
                 emergency_name, emergency_relation, emergency_telephone, emergency_mobile,
                 education_type, qualification_code, school_name, school_department, leaving_month,
-                resume_mode, resume_text1, resume_text2, resume_text3, submission_flow, submission_key, submission_fingerprint)
+                resume_mode, resume_text1, resume_text2, resume_text3, submission_flow, submission_key, submission_fingerprint,
+                query_code_hash, query_code_protected, query_code_visible_until)
             VALUES (
                 @smtr, @identity_type, @identifier, @applicant_name, @sex, CAST(@birth_date AS date),
                 NULLIF(@telephone, ''), @mobile, @email, @city, @district, @postal_code, @address,
@@ -43,7 +45,8 @@ internal static class ApplicationWriter
                 @education_type, @qualification, NULLIF(@school_name, ''), NULLIF(@school_department, ''),
                 CAST(NULLIF(@leaving_month, '') AS date),
                 @resume_mode, NULLIF(@resume_1, ''), NULLIF(@resume_2, ''), NULLIF(@resume_3, ''),
-                @submission_flow, @submission_key, @submission_fingerprint)
+                @submission_flow, @submission_key, @submission_fingerprint,
+                @query_code_hash, @query_code_protected, clock_timestamp() + interval '10 minutes')
             RETURNING id
             """;
         await using var application = new NpgsqlCommand(insertApplication, connection, transaction);
@@ -51,6 +54,9 @@ internal static class ApplicationWriter
         application.Parameters.AddWithValue("submission_flow", attempt.Flow);
         application.Parameters.AddWithValue("submission_key", attempt.Key);
         application.Parameters.AddWithValue("submission_fingerprint", attempt.Fingerprint);
+        var queryCode = ApplicationQueryCode.Issue(protection, attempt.Key);
+        application.Parameters.AddWithValue("query_code_hash", queryCode.Hash);
+        application.Parameters.AddWithValue("query_code_protected", queryCode.ProtectedValue);
         var identifier = Value("identifier").ToUpperInvariant();
         application.Parameters.AddWithValue("identifier", identifier);
         application.Parameters.AddWithValue("identity_type", RegistrationValidator.ClassifyIdentifier(identifier)!.Value.Type);

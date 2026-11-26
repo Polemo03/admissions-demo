@@ -183,7 +183,7 @@ reviewSubmit.addEventListener("click", async () => {
         const response = await fetch("/Exam?handler=Submit", { method: "POST", body: reviewedBody });
         const result = await response.json();
         if (!response.ok) {
-            if (result.errors) {
+            if (result?.errors) {
                 applicationReview.close("submitted");
                 clearMergedTranscript();
                 showServerErrors(result.errors);
@@ -191,14 +191,14 @@ reviewSubmit.addEventListener("click", async () => {
                 status.hidden = false;
                 return;
             }
-            reviewStatus.textContent = result.message || "正式送出未完成，請查詢本次報名結果。";
+            reviewStatus.textContent = result?.message || "正式送出未完成，請查詢本次報名結果。";
             return;
         }
-        applicationReview.close("submitted");
-        clearMergedTranscript();
-        status.textContent = `報名已送出，報名編號：${result.applicationId}。`;
-        status.hidden = false;
-        status.focus();
+        if (typeof result?.redirectUrl !== "string" || !result.redirectUrl.startsWith("/MyApplication?")) {
+            reviewStatus.textContent = "未取得報名完成頁，可留在此視窗再次按「確定送出」。";
+            return;
+        }
+        window.location.assign(result.redirectUrl);
     } catch {
         reviewStatus.textContent = "沒有收到報名結果，可留在此視窗再按一次「確定送出」查詢。";
     } finally {
