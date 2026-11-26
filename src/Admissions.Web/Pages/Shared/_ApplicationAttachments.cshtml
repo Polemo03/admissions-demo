@@ -1,0 +1,183 @@
+﻿@model Admissions.Web.Registration.AttachmentForm
+@using Admissions.Web.Registration
+@{
+    var mark = Model.IsExam ? " *" : "";
+
+    bool IsLocked(string kind) => !Model.IsExam && Model.SubmittedFiles.TryGetValue(kind, out var current)
+        && current.ReviewStatus == "approved";
+
+    void RenderFileSummary(string kind)
+    {
+        if (Model.IsExam) return;
+        if (!Model.SubmittedFiles.TryGetValue(kind, out var document))
+        {
+            <span class="current-filename">未繳交</span>
+            return;
+        }
+        var name = string.IsNullOrWhiteSpace(document.Filename) ? "已繳交" : document.Filename;
+        if (document.ContentType == "application/pdf")
+        {
+            var fileUrl = Url.Page("/MyApplication", "Document", new { documentId = document.Id })!;
+            <a class="current-filename" href="@($"/pdfjs/web/viewer.html?file={Uri.EscapeDataString(fileUrl)}")" target="_blank" rel="noopener">@name</a>
+        }
+        else
+        {
+            <span class="current-filename">@name</span>
+        }
+        var (symbol, text) = document.ReviewStatus switch
+        {
+            "approved" => ("✓", "審核通過"),
+            "rejected" => ("✕", "審核不通過"),
+            _ => ("○", "未審核")
+        };
+        <small class="document-review" data-status="@document.ReviewStatus"><span aria-hidden="true">@symbol</span> @text</small>
+    }
+
+    void RenderSubmittedFile(string kind)
+    {
+        if (Model.IsExam) return;
+        Model.SubmittedFiles.TryGetValue(kind, out var document);
+        if (document is not null && document.ContentType.StartsWith("image/", StringComparison.Ordinal))
+        {
+            <img class="submitted-preview" loading="lazy" alt="目前附件預覽"
+                 src="@Url.Page("/MyApplication", "Document", new { documentId = document.Id })" />
+        }
+        if (IsLocked(kind))
+        {
+            <small class="field-hint">已通過，此文件已鎖定。</small>
+        }
+        else
+        {
+            <div class="attachment-links">
+                <button type="button" class="button button-secondary" data-supplement="@kind" data-version="@(document?.Id ?? 0)">送出補件</button>
+                <span class="supplement-status" role="status"></span>
+            </div>
+        }
+    }
+}
+
+<fieldset>
+    <legend>上傳文件</legend>
+    @if (Model.IsExam)
+    {
+        <p class="form-note">請使用示範檔案及簽名。「檢查資料」會傳送附件及簽名進行檢查，這一步不會永久儲存。</p>
+    }
+    else
+    {
+        <p class="form-note">每次送出一個文件欄位。補件成功後，新版會重新待審。</p>
+    }
+    <p class="form-note">證件以外的附件接受 JPG、PNG 或可直接開啟、不需輸入密碼的 PDF；圖片長寬各不超過 6000 像素，PDF 每份限 1 至 50 頁。</p>
+    <div class="form-grid">
+        @foreach (var side in new[] { "front", "back" }) {
+            var label = side == "front" ? "正面" : "反面";
+            <div class="field field-full id-crop" data-side="@side">
+                <label for="id-@side" id="id-@side-label">@(Model.IsResident ? "居留證" : "身分證")@(label)@(mark)</label>
+                <div class="@(Model.IsExam ? "exam-file-wrapper" : "submitted-file-row")">
+    <span class="@(Model.IsExam ? "exam-file-wrapper" : "replacement-picker")">
+        <input id="id-@side" type="file" disabled="@(IsLocked("id_" + side))" accept="image/jpeg,image/png" required="@Model.IsExam" data-label="證件@(label)" />
+        @if (!Model.IsExam && !IsLocked("id_" + side))
+        {
+            <span aria-hidden="true">選擇檔案</span>
+        }
+    </span>
+    @{ RenderFileSummary("id_" + side); }
+</div>
+                @{ RenderSubmittedFile("id_" + side); }
+                <small class="field-hint">請選擇 10 MB 以內的 JPG 或 PNG 原始圖片，裁切後每面限 @(IdentityImageValidator.MaxFileMb) MB。請調整裁切框至證件四周，確保四角及文字清楚可見。</small>
+                <span id="id-@side-error" class="field-error" hidden></span>
+                <div class="crop-editor" hidden>
+                    <div class="crop-stage"><canvas class="crop-image"></canvas><div class="crop-box" aria-hidden="true"><span class="crop-edge n" data-corner="n"></span><span class="crop-edge s" data-corner="s"></span><span class="crop-edge w" data-corner="w"></span><span class="crop-edge e" data-corner="e"></span><span class="crop-handle nw" data-corner="nw"></span><span class="crop-handle ne" data-corner="ne"></span><span class="crop-handle sw" data-corner="sw"></span><span class="crop-handle se" data-corner="se"></span></div></div>
+                    <p class="field-hint">拖曳框線內部移動，拖曳邊線或四角調整範圍。</p>
+                    <details><summary>使用鍵盤調整裁切範圍</summary><div class="crop-controls"><label>左邊界 (%) <input class="crop-left" type="number" min="0" max="99" value="5" /></label><label>上邊界 (%) <input class="crop-top" type="number" min="0" max="99" value="5" /></label><label>右邊界 (%) <input class="crop-right" type="number" min="1" max="100" value="95" /></label><label>下邊界 (%) <input class="crop-bottom" type="number" min="1" max="100" value="95" /></label></div></details>
+                    <div class="crop-actions"><button type="button" class="button button-secondary crop-rotate-left">向左旋轉</button><button type="button" class="button button-secondary crop-rotate-right">向右旋轉</button><button type="button" class="button button-primary crop-confirm">確認裁切</button></div>
+                    <p class="crop-message field-error" role="alert" hidden></p>
+                </div>
+                <div class="crop-result" hidden><p>裁切後預覽</p><img class="crop-preview" alt="證件裁切後預覽" /><div><button type="button" class="button button-secondary crop-edit">重新裁切</button></div></div>
+            </div>
+        }
+        <div class="field field-full">
+            <label for="transcript">歷年成績單@(mark)</label>
+            <div class="@(Model.IsExam ? "exam-file-wrapper" : "submitted-file-row")">
+    <span class="@(Model.IsExam ? "exam-file-wrapper" : "replacement-picker")">
+        <input id="transcript" type="file" disabled="@(IsLocked("transcript"))" accept=".jpg,.jpeg,.png,.pdf" multiple required="@Model.IsExam" data-max-files="@AttachmentValidator.MaxTranscripts" data-max-mb="@AttachmentValidator.MaxTranscriptMb" data-label="歷年成績單" aria-describedby="transcript-hint transcript-count transcript-error" />
+        @if (!Model.IsExam && !IsLocked("transcript"))
+        {
+            <span aria-hidden="true">選擇檔案</span>
+        }
+    </span>
+    @{ RenderFileSummary("transcript"); }
+</div>
+            @{ RenderSubmittedFile("transcript"); }
+            <small id="transcript-hint" class="field-hint">可分次加入，共 1 至 @(AttachmentValidator.MaxTranscripts) 個 PDF 或圖片，每份限 @(AttachmentValidator.MaxTranscriptMb) MB。電腦版按住 Ctrl 鍵，再以滑鼠左鍵選取多個檔案。使用下方「上移／下移」確認整份檔案順序；PDF 縮圖顯示第一頁，內頁順序不變。@if (Model.IsExam) { <text>資料檢查通過後，依此順序合併 PDF；圖片會完整等比例放入 A4 頁面，不裁切或主動降低原始像素。</text> }</small>
+            <span id="transcript-error" class="field-error" hidden></span>
+            <p id="transcript-count" class="field-hint" aria-live="polite">尚未選擇成績單。</p>
+            <ol id="transcript-previews" class="transcript-previews" aria-label="成績單檔案順序"></ol>
+            @if (Model.IsExam)
+            {
+                <a id="merged-transcript" class="button button-secondary" download="transcript.pdf" hidden>下載合併成績單</a>
+            }
+        </div>
+        @if (Model.IsExam)
+        {
+            <div class="field field-full"><label for="resume-mode">自傳填寫方式 *</label><select id="resume-mode" required data-label="自傳填寫方式"><option value="file">上傳自傳／履歷</option><option value="text">填寫三段文字</option></select><span id="resume-mode-error" class="field-error" hidden></span></div>
+        }
+        <div class="field field-full" id="resume-file-area" hidden="@(!Model.IsResumeFile)"><label for="resume-file">自傳／履歷檔案@(mark)</label><div class="@(Model.IsExam ? "exam-file-wrapper" : "submitted-file-row")">
+    <span class="@(Model.IsExam ? "exam-file-wrapper" : "replacement-picker")">
+        <input id="resume-file" type="file" accept=".pdf,.jpg,.jpeg,.png" disabled="@(!Model.IsResumeFile || IsLocked("resume"))" required="@Model.IsExam" data-max-mb="@AttachmentValidator.MaxResumeMb" aria-describedby="resume-file-hint resume-file-error" data-label="自傳檔案" />
+        @if (!Model.IsExam && !IsLocked("resume"))
+        {
+            <span aria-hidden="true">選擇檔案</span>
+        }
+    </span>
+    @{ RenderFileSummary("resume"); }
+</div>@{ RenderSubmittedFile("resume"); }<small id="resume-file-hint" class="field-hint">限一份、@(AttachmentValidator.MaxResumeMb) MB。如有作品，可附在同一份 PDF 內。</small><span id="resume-file-error" class="field-error" hidden></span></div>
+        @if (Model.IsExam)
+        {
+            <div class="field field-full" id="resume-text-area" hidden>
+                <label for="resume-1">個人優點與特質（簡要敘述） *</label><textarea id="resume-1" disabled data-label="個人優點與特質"></textarea><span id="resume-1-error" class="field-error" hidden></span>
+                <label for="resume-2">個人專長項目獲績優表現（簡要敘述） *</label><textarea id="resume-2" disabled data-label="個人專長項目獲績優表現"></textarea><span id="resume-2-error" class="field-error" hidden></span>
+                <label for="resume-3">其他（選填）</label><textarea id="resume-3" disabled data-label="其他" data-optional="true"></textarea><span id="resume-3-error" class="field-error" hidden></span>
+            </div>
+        }
+        <div class="field field-full conditional-resident" hidden="@(!Model.IsResident)"><label for="financial">財力證明@(mark)</label><div class="@(Model.IsExam ? "exam-file-wrapper" : "submitted-file-row")">
+    <span class="@(Model.IsExam ? "exam-file-wrapper" : "replacement-picker")">
+        <input id="financial" type="file" accept=".pdf,.jpg,.jpeg,.png" disabled="@(!Model.IsResident || IsLocked("financial"))" data-max-mb="@AttachmentValidator.MaxProofMb" aria-describedby="financial-hint financial-error" data-label="財力證明" />
+        @if (!Model.IsExam && !IsLocked("financial"))
+        {
+            <span aria-hidden="true">選擇檔案</span>
+        }
+    </span>
+    @{ RenderFileSummary("financial"); }
+</div>@{ RenderSubmittedFile("financial"); }<small id="financial-hint" class="field-hint">可上傳一張清楚的照片或單頁 PDF，限一份、@(AttachmentValidator.MaxProofMb) MB。</small><span id="financial-error" class="field-error" hidden></span></div>
+        <div class="field field-full conditional-resident" hidden="@(!Model.IsResident)"><label for="chinese">A2 華語文能力證明@(mark)</label><div class="@(Model.IsExam ? "exam-file-wrapper" : "submitted-file-row")">
+    <span class="@(Model.IsExam ? "exam-file-wrapper" : "replacement-picker")">
+        <input id="chinese" type="file" accept=".pdf,.jpg,.jpeg,.png" disabled="@(!Model.IsResident || IsLocked("chinese"))" data-max-mb="@AttachmentValidator.MaxProofMb" aria-describedby="chinese-hint chinese-error" data-label="A2 華語文能力證明" />
+        @if (!Model.IsExam && !IsLocked("chinese"))
+        {
+            <span aria-hidden="true">選擇檔案</span>
+        }
+    </span>
+    @{ RenderFileSummary("chinese"); }
+</div>@{ RenderSubmittedFile("chinese"); }<small id="chinese-hint" class="field-hint">限一份、@(AttachmentValidator.MaxProofMb) MB。</small><span id="chinese-error" class="field-error" hidden></span></div>
+        <div class="field field-full conditional-foreign" hidden="@(!Model.IsForeign)"><label for="entry-exit">出入境證明@(mark)</label><div class="@(Model.IsExam ? "exam-file-wrapper" : "submitted-file-row")">
+    <span class="@(Model.IsExam ? "exam-file-wrapper" : "replacement-picker")">
+        <input id="entry-exit" type="file" accept=".pdf,.jpg,.jpeg,.png" disabled="@(!Model.IsForeign || IsLocked("entry_exit"))" data-max-mb="@AttachmentValidator.MaxProofMb" aria-describedby="entry-exit-hint entry-exit-error" data-label="出入境證明" />
+        @if (!Model.IsExam && !IsLocked("entry_exit"))
+        {
+            <span aria-hidden="true">選擇檔案</span>
+        }
+    </span>
+    @{ RenderFileSummary("entry_exit"); }
+</div>@{ RenderSubmittedFile("entry_exit"); }<small id="entry-exit-hint" class="field-hint">限一份、@(AttachmentValidator.MaxProofMb) MB。</small><span id="entry-exit-error" class="field-error" hidden></span></div>
+        <div class="field field-full conditional-foreign" hidden="@(!Model.IsForeign)"><label for="verified-education">教育部學歷驗證@(mark)</label><div class="@(Model.IsExam ? "exam-file-wrapper" : "submitted-file-row")">
+    <span class="@(Model.IsExam ? "exam-file-wrapper" : "replacement-picker")">
+        <input id="verified-education" type="file" accept=".pdf,.jpg,.jpeg,.png" disabled="@(!Model.IsForeign || IsLocked("verified_education"))" data-max-mb="@AttachmentValidator.MaxVerifiedEducationMb" aria-describedby="verified-education-hint verified-education-error" data-label="教育部學歷驗證" />
+        @if (!Model.IsExam && !IsLocked("verified_education"))
+        {
+            <span aria-hidden="true">選擇檔案</span>
+        }
+    </span>
+    @{ RenderFileSummary("verified_education"); }
+</div>@{ RenderSubmittedFile("verified_education"); }<small id="verified-education-hint" class="field-hint">限一份、@(AttachmentValidator.MaxVerifiedEducationMb) MB。</small><span id="verified-education-error" class="field-error" hidden></span></div>
+    </div>
+</fieldset>

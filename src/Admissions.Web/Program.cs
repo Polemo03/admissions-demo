@@ -63,6 +63,7 @@ var app = builder.Build();
 var staticContentTypes = new FileExtensionContentTypeProvider();
 staticContentTypes.Mappings[".bcmap"] = "application/octet-stream";
 staticContentTypes.Mappings[".pfb"] = "application/octet-stream";
+staticContentTypes.Mappings[".ftl"] = "text/plain";
 app.UseStaticFiles(new StaticFileOptions { ContentTypeProvider = staticContentTypes });
 app.UseRouting();
 app.UseRateLimiter();

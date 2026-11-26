@@ -62,38 +62,48 @@ public static class AttachmentValidator
                 errors[field] = maximum == 1 ? "請提供一個附件檔案。" : $"請提供 1 至 {MaxTranscripts} 份歷年成績單。";
                 continue;
             }
-            for (var index = 0; index < files.Count; index++)
-            {
-                cancellationToken.ThrowIfCancellationRequested();
-                var file = files[index];
-                string? error;
-                var maximumMb = field switch
-                {
-                    "transcript" => MaxTranscriptMb,
-                    "resume-file" => MaxResumeMb,
-                    "verified-education" => MaxVerifiedEducationMb,
-                    _ => MaxProofMb
-                };
-                var maximumBytes = maximumMb * BytesPerMegabyte;
-                if (file.Length == 0 || file.Length > maximumBytes)
-                    error = $"檔案不得為空，且單檔不得超過 {maximumMb} MB。";
-                else
-                {
-                    using var stream = file.OpenReadStream();
-                    using var buffer = new MemoryStream();
-                    await stream.CopyToAsync(buffer, cancellationToken);
-                    var bytes = buffer.ToArray();
-                    // 不以副檔名或瀏覽器提供的 MIME 類型當成內容驗證。
-                    error = bytes.AsSpan().StartsWith("%PDF-"u8) ? ValidatePdf(bytes, cancellationToken)
-                        : IdentityImageValidator.ValidateImage(bytes, 6000);
-                }
-                if (error is null) continue;
-                errors[field] = field == "transcript" ? $"第 {index + 1} 份成績單：{error}" : error;
-                break;
-            }
+            var error = await ValidateFilesAsync(field, files, cancellationToken);
+            if (error is not null) errors[field] = error;
         }
         return errors;
     }
+
+    internal static async Task<string?> ValidateFilesAsync(string field, IReadOnlyList<IFormFile> files, CancellationToken cancellationToken)
+    {
+        var maximum = field == "transcript" ? MaxTranscripts : 1;
+        if (files.Count == 0 || files.Count > maximum)
+            return maximum == 1 ? "請提供一個附件檔案。" : $"請提供 1 至 {MaxTranscripts} 份歷年成績單。";
+
+        var identity = field is "id-front" or "id-back";
+        var maximumMb = field switch
+        {
+            "id-front" or "id-back" => IdentityImageValidator.MaxFileMb,
+            "transcript" => MaxTranscriptMb,
+            "resume-file" => MaxResumeMb,
+            "verified-education" => MaxVerifiedEducationMb,
+            _ => MaxProofMb
+        };
+        for (var index = 0; index < files.Count; index++)
+        {
+            var file = files[index];
+            string? error;
+            if (file.Length == 0 || file.Length > maximumMb * BytesPerMegabyte)
+                error = $"檔案不得為空，且單檔不得超過 {maximumMb} MB。";
+            else
+            {
+                using var stream = file.OpenReadStream();
+                using var buffer = new MemoryStream();
+                await stream.CopyToAsync(buffer, cancellationToken);
+                var bytes = buffer.GetBuffer().AsSpan(0, (int)buffer.Length);
+                // 證件只接受圖片，其他附件依實際內容選擇 PDF 或圖片檢查。
+                error = !identity && bytes.StartsWith("%PDF-"u8) ? ValidatePdf(bytes.ToArray(), cancellationToken)
+                    : IdentityImageValidator.ValidateImage(bytes, identity ? 1600 : 6000);
+            }
+            if (error is not null) return field == "transcript" ? $"第 {index + 1} 份成績單：{error}" : error;
+        }
+        return null;
+    }
+
 
     private static string? ValidatePdf(byte[] bytes, CancellationToken cancellationToken)
     {
