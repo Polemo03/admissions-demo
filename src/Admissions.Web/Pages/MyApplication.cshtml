@@ -32,8 +32,36 @@ else if (Model.FirstDelivery)
     }
 </ol>
 
+@if (Model.ReviewNote is { Length: > 0 } reviewNote)
+{
+    <section class="panel" aria-labelledby="review-note-title">
+        <h2 id="review-note-title">審核備註</h2>
+        <p style="white-space: pre-wrap; overflow-wrap: anywhere">@reviewNote</p>
+    </section>
+}
+
 @if (Model.Attachments is { } attachments)
 {
+    if (!attachments.IsResumeFile)
+    {
+        @await Html.PartialAsync("_StudentResumeCorrection", Model)
+    }
+    if (attachments.SubmittedFiles.TryGetValue("statement_signature", out var signature) && signature.ReviewStatus == "rejected")
+    {
+        <form class="application-form" id="student-signature-correction" method="post" action="/MyApplication?handler=Supplement">
+            @Html.AntiForgeryToken()
+            <input type="hidden" name="kind" value="statement_signature" />
+            <input type="hidden" name="expectedId" value="@signature.Id" />
+            <p>切結書簽名未通過，請閱讀全文後重新簽署。</p>
+            @await Html.PartialAsync("_StatementSignature")
+            <button type="submit" class="button button-secondary">送出重簽</button>
+            <p class="supplement-status" role="status"></p>
+        </form>
+    }
+    else if (signature is not null)
+    {
+        <p>切結書簽名：@(signature.ReviewStatus == "approved" ? "審核通過" : "待審核")</p>
+    }
     <div class="application-form" id="supplement-attachments">
         @Html.AntiForgeryToken()
         @await Html.PartialAsync("_ApplicationAttachments", attachments)
@@ -53,36 +81,21 @@ else if (Model.FirstDelivery)
     @if (Model.Attachments is not null)
     {
         <script type="module">
-            import { setupIdCrops } from "/js/id-crop.mjs";
-            import { setupTranscriptPreviews } from "/js/transcript-previews.mjs?v=attachment-limits-1";
-            const crops = setupIdCrops(() => {});
-            const attachments = document.getElementById("supplement-attachments");
-            attachments.addEventListener("change", event => {
-                const input = event.target;
-                if (!input.matches('.replacement-picker input[type="file"]')) return;
-                const label = input.nextElementSibling;
-                label.textContent = input.files.length === 1 ? "已選新檔：" + input.files[0].name : "選擇檔案";
-            });
+            import { setupSignaturePad } from "/js/signature-pad.mjs";
+            import { setupDocumentSupplement } from "/js/document-supplement.mjs";
             let submitting = false;
-            attachments.addEventListener("click", async event => {
-                const button = event.target.closest("[data-supplement]");
-                if (!button || submitting) return;
-                const field = button.closest(".field");
-                const input = field.querySelector('input[type="file"]');
-                const status = field.querySelector(".supplement-status");
+            const uploadingDocuments = setupDocumentSupplement(document.getElementById("supplement-attachments"),
+                "/MyApplication?handler=Supplement", { isOtherSubmissionActive: () => submitting });
+            async function submitCorrection(form, buildRequest) {
+                if (submitting || uploadingDocuments()) return;
                 submitting = true;
+                const button = form.querySelector('button[type="submit"]');
+                const status = form.querySelector('[role="status"]');
                 button.disabled = true;
-                status.textContent = "正在上傳…";
+                status.textContent = "正在送出…";
                 try {
-                    const body = new FormData();
-                    body.append("kind", button.dataset.supplement);
-                    body.append("expectedId", button.dataset.version);
-                    const token = attachments.querySelector('input[name="__RequestVerificationToken"]');
-                    body.append(token.name, token.value);
-                    const files = input.id.startsWith("id-") ? [await crops.getFile(input.id)] : [...input.files];
-                    if (!files.length) throw new Error("請先選擇要補交的檔案。");
-                    for (const file of files) body.append(input.id, file);
-                    const response = await fetch("/MyApplication?handler=Supplement", { method: "POST", body });
+                    const { handler, body } = await buildRequest(new FormData(form));
+                    const response = await fetch("/MyApplication?handler=" + handler, { method: "POST", body });
                     if (response.status === 204) {
                         window.location.reload();
                         return;
@@ -95,8 +108,43 @@ else if (Model.FirstDelivery)
                     submitting = false;
                     button.disabled = false;
                 }
-            });
-            setupTranscriptPreviews(document.getElementById("transcript"), document.getElementById("transcript-previews"), document.getElementById("transcript-count"));
+            }
+
+            const resumeForm = document.getElementById("student-resume-correction");
+            const resumeMode = document.getElementById("student-resume-mode");
+            if (resumeMode) {
+                const textFields = document.getElementById("student-resume-text");
+                const fileField = document.getElementById("student-resume-file");
+                resumeMode.addEventListener("change", () => {
+                    const fileMode = resumeMode.value === "file";
+                    textFields.hidden = textFields.disabled = fileMode;
+                    fileField.hidden = fileField.disabled = !fileMode;
+                });
+                resumeForm.addEventListener("submit", event => {
+                    event.preventDefault();
+                    submitCorrection(resumeForm, body => {
+                        if (resumeMode.value === "text") return { handler: "ResumeText", body };
+                        body.set("kind", "resume_switch");
+                        body.set("expectedId", body.get("revision"));
+                        return { handler: "Supplement", body };
+                    });
+                });
+            }
+            const signatureForm = document.getElementById("student-signature-correction");
+            if (signatureForm) {
+                const canvas = document.getElementById("signature");
+                const pad = setupSignaturePad(canvas, document.getElementById("clear-signature"));
+                signatureForm.addEventListener("submit", event => {
+                    event.preventDefault();
+                    submitCorrection(signatureForm, async body => {
+                        if (!pad.signed) throw new Error("請完成切結書簽名。");
+                        const png = await new Promise(resolve => canvas.toBlob(resolve, "image/png"));
+                        if (!png) throw new Error("簽名圖片無法產生，請重新簽名。");
+                        body.set("signature", png, "signature.png");
+                        return { handler: "Supplement", body };
+                    });
+                });
+            }
         </script>
     }
     @if (Model.QueryCode is not null)

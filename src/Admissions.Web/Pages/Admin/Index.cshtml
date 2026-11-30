@@ -1,0 +1,285 @@
+﻿@page
+@model Admissions.Web.Pages.Admin.IndexModel
+@{
+    Layout = "_AdminLayout";
+    ViewData["Title"] = "報名名單";
+}
+
+<h1>報名與文件審核</h1>
+<form id="admin-search" class="admin-filters" method="post" action="/Admin?handler=Search">
+    @Html.AntiForgeryToken()
+    <label for="admin-period">
+        招生期別
+        <select id="admin-period" name="period" onchange="this.form.requestSubmit()">
+            @foreach (var period in Model.Periods)
+            {
+                <option value="@period" selected="@(period == Model.Period)">@period</option>
+            }
+        </select>
+    </label>
+    <label for="admin-department">
+        第一志願系組
+        <select id="admin-department" name="departmentId">
+            <option value="0" selected="@(Model.DepartmentId == 0)">全部系組</option>
+            @foreach (var department in Model.Departments)
+            {
+                <option value="@department.Id" selected="@(department.Id == Model.DepartmentId)">@department.Name</option>
+            }
+        </select>
+    </label>
+    <label for="admin-review-filter">
+        審核狀況
+        <select id="admin-review-filter" name="reviewFilter">
+            <option value="">全部</option>
+            <option value="pending" selected="@(Model.ReviewFilter == "pending")">待審</option>
+            <option value="rejected" selected="@(Model.ReviewFilter == "rejected")">待補件</option>
+            <option value="approved" selected="@(Model.ReviewFilter == "approved")">通過</option>
+        </select>
+    </label>
+    <label for="admin-keyword">
+        關鍵字
+        <input id="admin-keyword" type="search" name="keyword" maxlength="50"
+               placeholder="姓名、完整證號、手機號碼" value="@Model.Keyword" autocomplete="off" />
+    </label>
+    <button class="button button-primary" type="submit">查詢</button>
+</form>
+<button class="button button-secondary" type="submit" form="admin-search" formaction="/Admin?handler=Export">匯出 Excel</button>
+
+@if (Model.IsHistorical)
+{
+    <p class="admin-readonly">歷史期別 · 唯讀</p>
+}
+@if (Model.ReviewMessage is { } reviewMessage)
+{
+    <p class="admin-list-message" role="@(Model.ReviewSaved ? "status" : "alert")">@reviewMessage</p>
+}
+@if (Model.SearchError is { } error)
+{
+    <p class="admin-list-message" role="alert">@error</p>
+}
+else
+{
+    <p class="admin-list-message">共 @Model.TotalCount 筆報名</p>
+    @if (Model.Applicants.Count == 0)
+    {
+        <p class="admin-empty">查無符合條件的報名。</p>
+    }
+    <div class="admin-list">
+        @foreach (var applicant in Model.Applicants)
+        {
+            <article class="admin-record" id="applicant-@applicant.Id" aria-labelledby="applicant-title-@applicant.Id">
+                <header class="admin-record-header">
+                    <h2 id="applicant-title-@applicant.Id">@applicant.Name <span>報名編號 @applicant.Id</span></h2>
+                    @if (!Model.IsHistorical)
+                    {
+                        <div class="admin-record-actions">
+                            <a class="button button-secondary" href="@Url.Page("/Admin/ReceiveSupplement", new { applicationId = applicant.Id })"
+                               target="_blank" rel="noopener" data-admin-receipt>代收補件</a>
+                            <form class="admin-reissue-form" method="post" action="/Admin?handler=ReissueQueryCode">
+                                @Html.AntiForgeryToken()
+                                <input type="hidden" name="applicationId" value="@applicant.Id" />
+                                <input type="hidden" name="period" value="@Model.Period" />
+                                <input type="hidden" name="expectedRevision" value="@applicant.QueryCodeRevision" />
+                                <button type="button" class="button button-secondary" data-reissue>重發查詢碼</button>
+                            </form>
+                        </div>
+                    }
+                </header>
+                <p class="admin-receipt-status" data-admin-receipt-status role="status" hidden></p>
+                <section class="admin-applicant-summary">
+                    <h3>考生資料</h3>
+                        <dl class="admin-applicant-facts">
+                            <div><dt>@(applicant.Details.IdentityType == "resident" ? "居留證號碼" : "身分證號碼")</dt><dd>@applicant.Identity</dd></div>
+                            <div><dt>性別／出生日期</dt><dd>@(applicant.Details.Sex == "male" ? "男" : "女") ／ @applicant.Details.BirthDate.ToString("yyyy/MM/dd")</dd></div>
+                            <div><dt>手機號碼</dt><dd>@applicant.Mobile</dd></div>
+                            <div><dt>送出時間</dt><dd>@applicant.SubmittedAt.ToString("yyyy/MM/dd HH:mm")</dd></div>
+                            <div><dt>報考志願</dt><dd>
+                                <ol class="admin-preferences">
+                                    @foreach (var preference in applicant.Details.Preferences)
+                                    {
+                                        <li>@preference</li>
+                                    }
+                                </ol>
+                            </dd></div>
+                        </dl>
+                        <h3 class="admin-education">報考資格與學歷</h3>
+                        <dl class="admin-applicant-facts">
+                            <div class="admin-fact-wide"><dt>報考資格</dt><dd>@applicant.Details.Qualification</dd></div>
+                            <div><dt>學歷類型</dt><dd>@(applicant.Details.EducationType == "foreign" ? "國外學歷" : "國內學歷")</dd></div>
+                            <div><dt>畢肄業學校</dt><dd>@(applicant.Details.School ?? "—")</dd></div>
+                            <div><dt>畢肄業科系</dt><dd>@(applicant.Details.SchoolDepartment ?? "—")</dd></div>
+                            <div><dt>離校年月</dt><dd>@(applicant.Details.LeavingMonth?.ToString("yyyy-MM") ?? "—")</dd></div>
+                        </dl>
+                        <details class="admin-contact">
+                            <summary>聯絡資訊與緊急聯絡人</summary>
+                            <dl class="admin-applicant-facts">
+                                <div><dt>聯絡電話（市話）</dt><dd>@(applicant.Details.Telephone ?? "—")</dd></div>
+                                <div><dt>電子郵件</dt><dd>@applicant.Details.Email</dd></div>
+                                <div><dt>地址</dt><dd>@applicant.Details.Address</dd></div>
+                                <div><dt>緊急聯絡人</dt><dd>@applicant.Details.EmergencyName（@applicant.Details.EmergencyRelation）</dd></div>
+                                <div><dt>聯絡人市話</dt><dd>@applicant.Details.EmergencyTelephone</dd></div>
+                                <div><dt>聯絡人手機</dt><dd>@applicant.Details.EmergencyMobile</dd></div>
+                            </dl>
+                        </details>
+                </section>
+                <div class="admin-record-columns">
+                    @await Html.PartialAsync("_ApplicationReview", (Model, applicant))
+                </div>
+            </article>
+        }
+    </div>
+    @if (Model.PageCount > 1)
+    {
+        <nav class="admin-pagination" aria-label="報名名單分頁">
+            <button class="button button-secondary" type="submit" form="admin-search" name="pageNumber"
+                    value="@(Model.PageNumber - 1)" disabled="@(Model.PageNumber == 1)">上一頁</button>
+            <span>第 @Model.PageNumber／@Model.PageCount 頁</span>
+            <button class="button button-secondary" type="submit" form="admin-search" name="pageNumber"
+                    value="@(Model.PageNumber + 1)" disabled="@(Model.PageNumber == Model.PageCount)">下一頁</button>
+        </nav>
+    }
+}
+
+<dialog class="admin-document-dialog" id="admin-document-preview" aria-labelledby="admin-document-title">
+    <div class="admin-preview-header">
+        <h2 id="admin-document-title">附件預覽</h2>
+        <form method="dialog"><button class="button button-secondary" type="submit">關閉預覽</button></form>
+    </div>
+    <div class="admin-preview-tools" role="group" aria-label="圖片調整">
+        <button class="button button-secondary" type="button" data-rotate="-90" disabled>向左旋轉</button>
+        <button class="button button-secondary" type="button" data-rotate="90" disabled>向右旋轉</button>
+        <button class="button button-secondary" type="button" data-zoom="-25" disabled>縮小</button>
+        <button class="button button-secondary" type="button" data-zoom="25" disabled>放大</button>
+        <button class="button button-secondary" type="button" data-fit disabled>符合視窗</button>
+        <output id="admin-preview-scale" aria-live="polite"></output>
+    </div>
+    <div class="admin-preview-viewport" tabindex="0" role="region" aria-label="圖片檢視區">
+        <div class="admin-preview-frame"><img id="admin-document-image" alt="" /></div>
+    </div>
+</dialog>
+
+<dialog class="admin-receipt-dialog" id="admin-receipt-dialog" aria-labelledby="admin-receipt-title">
+    <div class="admin-preview-header">
+        <h2 id="admin-receipt-title">代收補件</h2>
+        <form method="dialog"><button class="button button-secondary" type="submit">關閉</button></form>
+    </div>
+    <iframe title="代收補件上傳表單"></iframe>
+</dialog>
+
+<dialog class="admin-reissue-dialog" id="admin-reissue-dialog" aria-labelledby="admin-reissue-title">
+    <h2 id="admin-reissue-title">重發查詢碼</h2>
+    <p id="admin-reissue-confirmation">核對學生本人後再重發。重發成功時舊查詢碼與舊登入會失效。</p>
+    <div id="admin-reissue-result" hidden>
+        <label for="admin-new-query-code">新查詢碼</label>
+        <input id="admin-new-query-code" type="text" readonly autocomplete="off" />
+        <p>這次視窗是唯一顯示機會。請先記下新碼，再交付給學生。</p>
+    </div>
+    <p id="admin-reissue-message" role="status"></p>
+    <form method="dialog" class="admin-reissue-actions">
+        <button class="button button-secondary" type="submit" id="admin-reissue-close">關閉</button>
+        <button class="button button-primary" type="button" id="admin-reissue-confirm">確認重發</button>
+    </form>
+</dialog>
+
+@section Scripts {
+    <script type="module">
+        const receipt = document.getElementById("admin-receipt-dialog");
+        const uploadPage = receipt.querySelector("iframe");
+        let receiptStatus;
+        let receiptRecordId;
+        let receiptSaved = false;
+        document.querySelector(".admin-list")?.addEventListener("click", event => {
+            const link = event.target.closest("[data-admin-receipt]");
+            if (!link || !receipt.showModal || event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return;
+            event.preventDefault();
+            const record = link.closest(".admin-record");
+            receiptStatus = record.querySelector("[data-admin-receipt-status]");
+            receiptRecordId = record.id;
+            receiptSaved = false;
+            uploadPage.src = link.href;
+            receipt.showModal();
+        });
+        window.addEventListener("message", event => {
+            if (event.origin !== location.origin || event.source !== uploadPage.contentWindow ||
+                event.data !== "admin-document-received" || !receipt.open || !receiptStatus) return;
+            receiptSaved = true;
+            receiptStatus.textContent = "已代收補件。關閉視窗後更新文件與審核資料。";
+            receiptStatus.hidden = false;
+        });
+        receipt.addEventListener("close", () => {
+            uploadPage.removeAttribute("src");
+            if (!receiptSaved) return;
+            receiptSaved = false;
+            // 重新查詢目前篩選與頁碼，同時更新文件版本及審核序號。
+            const search = document.getElementById("admin-search");
+            const page = document.createElement("input");
+            page.type = "hidden";
+            page.name = "pageNumber";
+            page.value = "@Model.PageNumber";
+            search.append(page);
+            search.action = "/Admin?handler=Search#" + receiptRecordId;
+            search.requestSubmit();
+        });
+    </script>
+    <script type="module" src="/js/admin-query-code.mjs"></script>
+    <script type="module">
+        const preview = document.getElementById("admin-document-preview");
+        const image = document.getElementById("admin-document-image");
+        const title = document.getElementById("admin-document-title");
+        const tools = preview.querySelector(".admin-preview-tools");
+        const viewport = preview.querySelector(".admin-preview-viewport");
+        const frame = preview.querySelector(".admin-preview-frame");
+        const scale = document.getElementById("admin-preview-scale");
+        let rotation = 0;
+        let zoom = 100;
+
+        function updateImage() {
+            if (!preview.open || !image.naturalWidth) return;
+            const sideways = rotation % 180 !== 0;
+            const width = sideways ? image.naturalHeight : image.naturalWidth;
+            const height = sideways ? image.naturalWidth : image.naturalHeight;
+            // 依旋轉後的尺寸建立捲動範圍，放大時四角都能看得到。
+            const fit = Math.min(viewport.clientWidth / width, viewport.clientHeight / height, 1);
+            const factor = fit * zoom / 100;
+            frame.style.width = `${width * factor}px`;
+            frame.style.height = `${height * factor}px`;
+            image.style.width = `${image.naturalWidth * factor}px`;
+            image.style.height = `${image.naturalHeight * factor}px`;
+            image.style.transform = `translate(-50%, -50%) rotate(${rotation}deg)`;
+            frame.hidden = false;
+            scale.textContent = `${zoom}%（相對於符合視窗）`;
+            for (const button of tools.querySelectorAll("button")) button.disabled = false;
+            tools.querySelector('[data-zoom="-25"]').disabled = zoom <= 50;
+            tools.querySelector('[data-zoom="25"]').disabled = zoom >= 400;
+        }
+
+        image.addEventListener("load", updateImage);
+        image.addEventListener("error", () => { scale.textContent = "圖片無法載入。"; });
+        new ResizeObserver(updateImage).observe(viewport);
+        tools.addEventListener("click", event => {
+            const button = event.target.closest("button");
+            if (!button || button.disabled) return;
+            if (button.hasAttribute("data-fit")) zoom = 100;
+            rotation = (rotation + Number(button.dataset.rotate ?? 0) + 360) % 360;
+            zoom = Math.max(50, Math.min(400, zoom + Number(button.dataset.zoom ?? 0)));
+            updateImage();
+        });
+
+        document.querySelector(".admin-list")?.addEventListener("click", event => {
+            const link = event.target.closest("[data-document-preview]");
+            if (!link?.dataset.documentPreview || event.ctrlKey || event.metaKey || event.shiftKey || event.altKey || !preview.showModal) return;
+            event.preventDefault();
+            title.textContent = link.dataset.documentPreview;
+            image.alt = link.dataset.documentPreview;
+            rotation = 0;
+            zoom = 100;
+            frame.hidden = true;
+            scale.textContent = "載入中…";
+            for (const button of tools.querySelectorAll("button")) button.disabled = true;
+            preview.showModal();
+            viewport.scrollTo(0, 0);
+            image.src = link.href;
+        });
+        preview.addEventListener("close", () => image.removeAttribute("src"));
+    </script>
+}

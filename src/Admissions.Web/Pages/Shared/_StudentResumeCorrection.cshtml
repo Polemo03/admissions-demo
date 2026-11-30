@@ -1,0 +1,48 @@
+﻿@using Admissions.Web.Registration
+@model Admissions.Web.Pages.MyApplicationModel
+@{
+    var locked = Model.ResumeReviewStatus == "approved";
+    var labels = new[] { "個人優點與特質（簡要敘述）", "個人專長項目獲績優表現（簡要敘述）", "其他（選填）" };
+}
+
+<section class="panel" aria-labelledby="resume-correction-title">
+    <h2 id="resume-correction-title">自傳／履歷</h2>
+    <p>@(locked ? "審核通過，已鎖定。" : Model.ResumeReviewStatus == "rejected" ? "審核不通過，請修正後重新送出。" : "待審核。")</p>
+    <form class="application-form" id="student-resume-correction" method="post" action="/MyApplication?handler=ResumeText">
+        @if (!locked)
+        {
+            @Html.AntiForgeryToken()
+            <input type="hidden" name="revision" value="@Model.ReviewRevision" />
+            <div class="field">
+                <label for="student-resume-mode">自傳填寫方式</label>
+                <select id="student-resume-mode">
+                    <option value="text">填寫文字</option>
+                    <option value="file">上傳自傳／履歷</option>
+                </select>
+            </div>
+        }
+        <fieldset id="student-resume-text">
+            <legend>文字履歷</legend>
+            @for (var index = 0; index < labels.Length; index++)
+            {
+                var fieldId = $"student-resume-{index + 1}";
+                <div class="field">
+                    <label for="@fieldId">@labels[index]</label>
+                    <textarea id="@fieldId" name="resume@(index + 1)" rows="3" readonly="@locked"
+                              maxlength="@RegistrationValidator.MaxResumeParagraphLength" required="@(index < 2 && !locked)">@Model.ResumeText[index]</textarea>
+                </div>
+            }
+        </fieldset>
+        @if (!locked)
+        {
+            <fieldset id="student-resume-file" hidden disabled>
+                <legend>檔案履歷</legend>
+                <label for="student-resume-upload">自傳／履歷檔案</label>
+                <input id="student-resume-upload" name="resume-file" type="file" accept=".pdf,.jpg,.jpeg,.png" required />
+                <p class="field-hint">限一份，最多 @AttachmentValidator.MaxResumeMb MB。儲存後改用檔案履歷。</p>
+            </fieldset>
+            <button type="submit" class="button button-secondary">送出履歷補件</button>
+            <p class="supplement-status" role="status"></p>
+        }
+    </form>
+</section>

@@ -1,0 +1,11 @@
+﻿@using Admissions.Web.Registration
+
+<fieldset>
+    <legend>切結書</legend>
+    <p>報考資格之認定，本校採先考後審制度。</p>
+    <p>考生所繳交之報名文件，本校僅進行初步審核，錄取報到時才審核報考資格，考生成績雖達錄取標準但因報考資格不符者或學經歷證件如與簡章規定不符者或證明文件有不實、假借、冒用、偽造或變造等情事，則撤銷其錄取資格並由考生自負法律責任；經錄取入學後，仍須取消錄取資格並勒令退學，考生不得異議。</p>
+    <p>請使用滑鼠或手指簽名 *</p>
+    <canvas id="signature" width="@SignatureValidator.Width" height="@SignatureValidator.Height" tabindex="-1" aria-label="切結書簽名區"></canvas>
+    <button id="clear-signature" class="button button-secondary" type="button">清除簽名</button>
+    <p id="signature-error" class="field-error" role="alert" hidden>請完成切結書簽名。</p>
+</fieldset>

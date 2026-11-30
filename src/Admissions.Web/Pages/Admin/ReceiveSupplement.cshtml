@@ -1,0 +1,51 @@
+﻿@page
+@model Admissions.Web.Pages.Admin.ReceiveSupplementModel
+@using Admissions.Web.Registration
+@{
+    Layout = null;
+}
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>代收補件</title>
+    <link rel="stylesheet" href="/css/site.css" />
+</head>
+<body>
+    <main class="page-container">
+        <h1>@Model.ApplicantName · 報名編號 @Model.ApplicationId</h1>
+        <div class="application-form" id="supplement-attachments" data-endpoint="@Url.Page("/Admin/ReceiveSupplement", new { applicationId = Model.ApplicationId })">
+            @Html.AntiForgeryToken()
+            @if (!Model.Attachments.IsResumeFile)
+            {
+                <fieldset>
+                    <legend>文字履歷</legend>
+                    @if (Model.ResumeReviewStatus == "approved")
+                    {
+                        <p>審核通過，已鎖定。</p>
+                    }
+                    else
+                    {
+                        <div class="field">
+                            <label for="admin-resume-switch">自傳／履歷檔案</label>
+                            <input id="admin-resume-switch" name="resume-file" type="file" accept=".pdf,.jpg,.jpeg,.png" aria-describedby="admin-resume-switch-hint" />
+                            <p id="admin-resume-switch-hint" class="field-hint">限一份，最多 @AttachmentValidator.MaxResumeMb MB。送出後改用檔案履歷，重新審核。</p>
+                            <button type="button" class="button button-secondary" data-supplement="resume_switch" data-version="@Model.ReviewRevision">改傳檔案</button>
+                            <p class="supplement-status" role="status"></p>
+                        </div>
+                    }
+                </fieldset>
+            }
+            @await Html.PartialAsync("_ApplicationAttachments", Model.Attachments)
+        </div>
+    </main>
+    <script type="module">
+        import { setupDocumentSupplement } from "/js/document-supplement.mjs";
+        const attachments = document.getElementById("supplement-attachments");
+        setupDocumentSupplement(attachments, attachments.dataset.endpoint, {
+            onSaved: () => window.parent.postMessage("admin-document-received", location.origin)
+        });
+    </script>
+</body>
+</html>

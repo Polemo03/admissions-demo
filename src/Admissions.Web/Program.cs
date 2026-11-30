@@ -1,29 +1,62 @@
-﻿using Microsoft.AspNetCore.DataProtection;
-
-using System.Threading.RateLimiting;
+﻿using System.Threading.RateLimiting;
+using Admissions.Web.Pages.Admin;
 using Microsoft.AspNetCore.Authentication.Cookies;
+using Microsoft.AspNetCore.DataProtection;
+using Microsoft.AspNetCore.Identity;
 using Microsoft.AspNetCore.StaticFiles;
+
+if (args is ["--hash-admin-password"])
+{
+    var password = Console.ReadLine();
+    if (password is null || password.Length is < 12 or > 128)
+    {
+        Console.Error.WriteLine("管理員密碼須為 12 至 128 個字元。");
+        Environment.ExitCode = 1;
+        return;
+    }
+    Console.WriteLine(new PasswordHasher<string>().HashPassword(string.Empty, password));
+    return;
+}
 
 var builder = WebApplication.CreateBuilder(args);
 Admissions.Web.Registration.ApplicationReceiptPdf.ConfigureFont(builder.Configuration["Pdf:FontPath"]
     ?? Path.Combine(builder.Environment.ContentRootPath, "fonts", "NotoSansCJKtc-Regular.ttf"));
-builder.Services.AddRazorPages();
+builder.Services.AddRazorPages(options =>
+{
+    options.Conventions.AuthorizeFolder("/Admin", LoginModel.Scheme);
+    options.Conventions.AllowAnonymousToPage("/Admin/Login");
+});
+builder.Services.AddAuthorizationBuilder().AddPolicy(LoginModel.Scheme, policy =>
+    policy.AddAuthenticationSchemes(LoginModel.Scheme).RequireAuthenticatedUser());
 builder.Services.AddAuthentication(CookieAuthenticationDefaults.AuthenticationScheme).AddCookie(options =>
 {
     options.Cookie.Name = "Admissions.Student";
     options.Cookie.SameSite = SameSiteMode.Strict;
     options.ExpireTimeSpan = TimeSpan.FromHours(2);
     options.SlidingExpiration = false;
+    options.Events.OnValidatePrincipal = Admissions.Web.Pages.IndexModel.ValidateQueryCodeRevisionAsync;
+}).AddCookie(LoginModel.Scheme, options =>
+{
+    options.Cookie.Name = "Admissions.Admin";
+    options.Cookie.Path = "/Admin";
+    options.Cookie.SameSite = SameSiteMode.Strict;
+    options.LoginPath = "/Admin/Login";
+    options.ExpireTimeSpan = TimeSpan.FromHours(2);
+    options.SlidingExpiration = false;
+    options.Events.OnValidatePrincipal = LoginModel.ValidatePrincipalAsync;
 });
 builder.Services.AddRateLimiter(options =>
 {
     options.RejectionStatusCode = StatusCodes.Status429TooManyRequests;
     options.OnRejected = (context, token) => new ValueTask(
         context.HttpContext.Response.WriteAsync("登入嘗試過於頻繁，請稍後再試。", token));
-    options.AddPolicy("student-login", context => HttpMethods.IsPost(context.Request.Method)
-        ? RateLimitPartition.GetFixedWindowLimiter(context.Connection.RemoteIpAddress?.ToString() ?? "local", _ =>
+    options.AddPolicy("student-login", context => LimitLogin(context, "student-login"));
+    options.AddPolicy("admin-login", context => LimitLogin(context, "admin-login"));
+
+    static RateLimitPartition<string> LimitLogin(HttpContext context, string policy) => HttpMethods.IsPost(context.Request.Method)
+        ? RateLimitPartition.GetFixedWindowLimiter($"{policy}:{context.Connection.RemoteIpAddress}", _ =>
             new FixedWindowRateLimiterOptions { PermitLimit = 10, Window = TimeSpan.FromMinutes(1) })
-        : RateLimitPartition.GetNoLimiter("read"));
+        : RateLimitPartition.GetNoLimiter("read");
 });
 builder.Services.AddDistributedMemoryCache();
 builder.Services.AddSession(options =>
@@ -69,6 +102,7 @@ app.UseRouting();
 app.UseRateLimiter();
 app.UseSession();
 app.UseAuthentication();
+app.UseAuthorization();
 app.MapRazorPages();
 // 只讀取伺服器設定的招生學期；學生不能自行指定其他學期。
 app.MapGet("/api/departments", async (Npgsql.NpgsqlDataSource dataSource, IConfiguration config, ILogger<Program> logger, CancellationToken cancellationToken) =>

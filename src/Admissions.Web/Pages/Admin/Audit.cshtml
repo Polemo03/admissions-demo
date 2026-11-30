@@ -1,0 +1,101 @@
+﻿@page
+@model Admissions.Web.Pages.Admin.AuditModel
+@using System.Text.Json
+@using Admissions.Web.Pages.Admin
+@{
+    Layout = "_AdminLayout";
+    ViewData["Title"] = "操作紀錄";
+}
+<h1>操作紀錄</h1>
+<form id="audit-search" class="admin-filters admin-audit-filters" method="get" action="/Admin/Audit">
+    <label>招生期別
+        <select name="period">
+            <option value="" selected="@(Model.Period == "")">全部期別</option>
+            @foreach (var period in Model.Periods)
+            {
+                <option value="@period" selected="@(period == Model.Period)">@period</option>
+            }
+        </select>
+    </label>
+    <label>報名編號
+        <input name="applicationId" type="number" min="1" value="@(Model.ApplicationId == 0 ? "" : Model.ApplicationId.ToString())" />
+    </label>
+    <label>操作類型
+        <select name="actionFilter">
+            <option value="">全部操作</option>
+            @foreach (var action in Model.Actions)
+            {
+                <option value="@action" selected="@(action == Model.ActionFilter)">@action（@AuditModel.ActionLabel(action)）</option>
+            }
+        </select>
+    </label>
+    <button class="button button-primary" type="submit">查詢</button>
+</form>
+@if (Model.SearchError is { } error)
+{
+    <p class="admin-list-message" role="alert">@error</p>
+}
+else
+{
+    <p class="admin-list-message">共 @Model.TotalCount 筆紀錄，時間為臺灣時間。</p>
+    @if (Model.Events.Count == 0)
+    {
+        <p class="admin-empty">查無符合條件的操作紀錄。</p>
+    }
+    else
+    {
+        <div class="admin-audit-scroll" role="region" aria-label="操作紀錄清單" tabindex="0">
+            <table class="admin-audit-table">
+                <thead><tr><th scope="col">時間</th><th scope="col">操作人員</th><th scope="col">期別</th><th scope="col">報名編號／學生</th><th scope="col">文件</th><th scope="col">action</th><th scope="col">outcome</th><th scope="col">詳細內容</th></tr></thead>
+                <tbody>
+                @foreach (var item in Model.Events)
+                {
+                    <tr>
+                        <td><time datetime="@item.OccurredAt.ToString("O")">@item.OccurredAt.ToString("yyyy/MM/dd HH:mm:ss")</time></td>
+                        <td>@(item.Actor ?? $"帳號編號 {item.ActorId}")</td>
+                        <td>@(item.Period ?? "—")</td>
+                        <td>@(item.ApplicationId?.ToString() ?? "—") @item.ApplicantName</td>
+                        <td>
+                            @if (item.Kind is { } kind)
+                            {
+                                <span>@AuditModel.DocumentLabel(kind)・第 @item.Version 版</span>
+                                <small>文件編號 @item.DocumentId</small>
+                            }
+                            else { <span>—</span> }
+                        </td>
+                        <td>@item.Action<small>@AuditModel.ActionLabel(item.Action)</small></td>
+                        <td>@item.Outcome<small>@AuditModel.OutcomeLabel(item.Outcome)</small></td>
+                        <td>
+                            <details>
+                                <summary>查看詳細內容</summary>
+                                <p>紀錄編號 @item.Id</p>
+                                @if (item.Details is { } json)
+                                {
+                                    using var details = JsonDocument.Parse(json);
+                                    <dl>
+                                        @foreach (var property in details.RootElement.EnumerateObject())
+                                        {
+                                            <dt>@AuditModel.DetailLabel(property.Name)（@property.Name）</dt>
+                                            <dd>@AuditModel.DetailValue(item.Action, property)</dd>
+                                        }
+                                    </dl>
+                                    <details><summary>原始 JSON</summary><pre>@json</pre></details>
+                                }
+                                else { <p>無附加內容</p> }
+                            </details>
+                        </td>
+                    </tr>
+                }
+                </tbody>
+            </table>
+        </div>
+        @if (Model.PageCount > 1)
+        {
+            <nav class="admin-pagination" aria-label="操作紀錄分頁">
+                <button class="button button-secondary" type="submit" form="audit-search" name="pageNumber" value="@(Model.PageNumber - 1)" disabled="@(Model.PageNumber == 1)">上一頁</button>
+                <span>第 @Model.PageNumber／@Model.PageCount 頁</span>
+                <button class="button button-secondary" type="submit" form="audit-search" name="pageNumber" value="@(Model.PageNumber + 1)" disabled="@(Model.PageNumber == Model.PageCount)">下一頁</button>
+            </nav>
+        }
+    }
+}

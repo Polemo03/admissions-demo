@@ -20,6 +20,14 @@ h2 { font-size: 19px; font-weight: 600; }
 .header-inner { max-width: 1000px; margin: 0 auto; min-height: 72px; padding: 16px 30px; display: flex; align-items: center; gap: 14px; }
 .site-name { font-size: 23px; font-weight: 600; letter-spacing: .03em; }
 .site-environment { font-size: 13px; color: #d7e0e7; }
+.header-action { margin-inline-start: auto; font-size: 14px; white-space: nowrap; text-underline-offset: 4px; }
+.admin-login-error { margin-bottom: 12px; color: #a43830; }
+.admin-login-form { display: grid; gap: 12px; max-width: 20rem; }
+.admin-login-form label { display: block; }
+.admin-login-form input { width: 100%; padding: 6px 9px; }
+.admin-login-form button { justify-self: start; }
+.admin-login-back { margin-top: 16px; }
+.admin-logout { margin-top: 16px; }
 .page-container { max-width: 1000px; margin: 0 auto; padding: 34px 30px 45px; }
 .page-intro { margin-top: 8px; margin-bottom: 27px; color: #59656f; font-size: 15px; }
 .panel { background: #fff; border: 1px solid #d9dee2; margin-top: 22px; padding: 23px 27px; }

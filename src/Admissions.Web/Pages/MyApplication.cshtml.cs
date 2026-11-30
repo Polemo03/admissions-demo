@@ -18,6 +18,10 @@ public class MyApplicationModel(NpgsqlDataSource database, IConfiguration config
     public string ApplicationId { get; private set; } = "";
     public string? QueryCode { get; private set; }
     public string? ReceiptUrl { get; private set; }
+    public string? ReviewNote { get; private set; }
+    public string? ResumeReviewStatus { get; private set; }
+    public long ReviewRevision { get; private set; }
+    public string[] ResumeText { get; private set; } = ["", "", ""];
     public bool FirstDelivery { get; private set; }
     public DateTime? FirstDeliveryDeadline { get; private set; }
     public List<string> Choices { get; } = [];
@@ -80,72 +84,35 @@ public class MyApplicationModel(NpgsqlDataSource database, IConfiguration config
         if (!long.TryParse(User.FindFirstValue(ClaimTypes.NameIdentifier), out var applicationId) || applicationId <= 0)
             return StatusCode(401, "請重新登入後再補件。");
 
-        var field = kind switch
-        {
-            "id_front" or "id_back" or "entry_exit" or "verified_education" => kind.Replace('_', '-'),
-            "resume" => "resume-file",
-            "transcript" or "financial" or "chinese" => kind,
-            _ => null
-        };
-        if (field is null || expectedId is null or < 0 || !Request.HasFormContentType)
-            return BadRequest("補件資料無效，請重新整理。");
+        return await new DocumentSupplement(database, storage, logger).SaveAsync(Request, applicationId,
+            config["Admissions:Semester"] ?? "DEMO", kind, expectedId, null, cancellationToken);
+    }
 
-        StoredFile? stored = null;
+    public async Task<IActionResult> OnPostResumeTextAsync([FromForm] long? revision,
+        [FromForm] string? resume1, [FromForm] string? resume2, [FromForm] string? resume3, CancellationToken cancellationToken)
+    {
+        if (!long.TryParse(User.FindFirstValue(ClaimTypes.NameIdentifier), out var applicationId) || applicationId <= 0)
+            return StatusCode(401, "請重新登入後再補件。");
+        if (revision is null or < 0) return BadRequest("補件資料無效，請重新整理。");
+
+        string[] paragraphs = [resume1?.Trim() ?? "", resume2?.Trim() ?? "", resume3?.Trim() ?? ""];
+        if (paragraphs.Where((value, index) => !RegistrationValidator.IsValidResumeParagraph(value, index < 2)).Any())
+            return StatusCode(422, $"前兩段必填，每段至多 {RegistrationValidator.MaxResumeParagraphLength} 字。");
+
         try
         {
-            var form = await Request.ReadFormAsync(cancellationToken);
-            var files = form.Files.GetFiles(field);
-            if (files.Count != form.Files.Count) return BadRequest("每次只能補交一個文件欄位。");
-            var error = await AttachmentValidator.ValidateFilesAsync(field, files, cancellationToken);
-            if (error is not null) return StatusCode(422, error);
-
-            var filename = "transcript.pdf";
-            var contentType = "application/pdf";
-            if (field != "transcript")
-            {
-                using var source = files[0].OpenReadStream();
-                var header = new byte[5];
-                await source.ReadExactlyAsync(header, cancellationToken);
-                filename = Path.GetFileName(files[0].FileName.Replace('\\', '/')).Replace("\0", "");
-                filename = string.Concat(filename.EnumerateRunes().Take(255));
-                contentType = header.AsSpan().StartsWith("%PDF-"u8) ? "application/pdf"
-                    : header[0] == 0xff ? "image/jpeg" : "image/png";
-            }
-
-            await using (var content = field == "transcript"
-                ? new MemoryStream((await TranscriptPdfMerger.MergeAsync(files, cancellationToken)).Content, writable: false)
-                : files[0].OpenReadStream())
-            {
-                stored = await storage.SaveAsync(content, cancellationToken,
-                    field == "transcript" ? null : AttachmentValidator.MaxResumeMb * AttachmentValidator.BytesPerMegabyte);
-            }
-
-            await using var command = database.CreateCommand(
-                "SELECT public.supplement_student_document($1,$2,$3,$4,$5,$6,$7,$8,$9)");
+            await using var command = database.CreateCommand("SELECT public.save_student_resume($1,$2,$3,$4,NULL,NULL,NULL,NULL,NULL)");
             command.Parameters.AddWithValue(applicationId);
             command.Parameters.AddWithValue(config["Admissions:Semester"] ?? "DEMO");
-            command.Parameters.AddWithValue(kind);
-            command.Parameters.AddWithValue(expectedId.Value);
-            command.Parameters.AddWithValue(stored.Key);
-            command.Parameters.AddWithValue(filename);
-            command.Parameters.AddWithValue(contentType);
-            command.Parameters.AddWithValue(stored.Size);
-            command.Parameters.AddWithValue(stored.Sha256);
-            if (await command.ExecuteScalarAsync(cancellationToken) is true) return new NoContentResult();
-
-            // 資料庫明確拒絕時，新檔無任何版本引用。
-            storage.Delete(stored.Key);
-            return StatusCode(409, "附件已鎖定、版本已更新，或欄位不適用。請重新整理後確認。");
+            command.Parameters.AddWithValue(revision.Value);
+            command.Parameters.AddWithValue(paragraphs);
+            return await command.ExecuteScalarAsync(cancellationToken) is true
+                ? new NoContentResult() : StatusCode(409, "履歷已鎖定、版本已更新或已切換為檔案。請重新整理後確認。");
         }
-        catch (InvalidDataException ex)
+        catch (NpgsqlException ex)
         {
-            return StatusCode(422, ex.Message);
-        }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or NpgsqlException or OperationCanceledException)
-        {
-            // 連線中斷時可能已提交。交由既有未引用附件維護流程核對新檔。
-            logger.LogWarning(ex, "補件未能確認結果，報名 {ApplicationId}，檔案 {StorageKey}", applicationId, stored?.Key);
-            return StatusCode(503, "暫時無法確認補件結果，請重新整理後查看目前版本。");
+            logger.LogWarning(ex, "文字履歷補正結果未能確認，報名 {ApplicationId}", applicationId);
+            return StatusCode(503, "暫時無法確認補件結果，請重新整理後查看履歷。");
         }
     }
 
@@ -174,7 +141,9 @@ public class MyApplicationModel(NpgsqlDataSource database, IConfiguration config
                 SELECT d.name, CASE WHEN $2 AND a.query_code_visible_until > CURRENT_TIMESTAMP
                                     THEN a.query_code_protected END,
                        CASE WHEN $2 THEN a.query_code_visible_until END,
-                       a.identity_type = 'resident', a.education_type = 'foreign', a.resume_mode = 'file'
+                       a.identity_type = 'resident', a.education_type = 'foreign', a.resume_mode = 'file',
+                       a.review_note, a.resume_review_status, a.review_revision,
+                       COALESCE(a.resume_text1, ''), COALESCE(a.resume_text2, ''), COALESCE(a.resume_text3, '')
                 FROM application_choices c
                 JOIN applications a ON a.id = c.application_id
                 JOIN departments d ON d.id = c.department_id AND d.smtr = c.smtr
@@ -188,7 +157,16 @@ public class MyApplicationModel(NpgsqlDataSource database, IConfiguration config
             while (await reader.ReadAsync(cancellationToken))
             {
                 if (Choices.Count == 0 && !FirstDelivery)
+                {
                     Attachments = new AttachmentForm(false, reader.GetBoolean(3), reader.GetBoolean(4), reader.GetBoolean(5));
+                    ReviewNote = reader.GetString(6);
+                    if (!Attachments.IsResumeFile)
+                    {
+                        ResumeReviewStatus = reader.GetString(7);
+                        ReviewRevision = reader.GetInt64(8);
+                        ResumeText = [reader.GetString(9), reader.GetString(10), reader.GetString(11)];
+                    }
+                }
                 if (Choices.Count == 0 && FirstDelivery)
                 {
                     if (reader.IsDBNull(1))

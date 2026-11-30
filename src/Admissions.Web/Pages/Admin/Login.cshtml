@@ -1,0 +1,27 @@
+﻿@page
+@model Admissions.Web.Pages.Admin.LoginModel
+@{
+    Layout = "_Layout";
+    ViewData["Title"] = "管理員登入";
+}
+
+<h1>管理員登入</h1>
+<section class="panel" aria-label="登入表單">
+    @if (Model.LoginError is string error)
+    {
+        <p class="admin-login-error" role="alert">@error</p>
+    }
+    <form class="admin-login-form" method="post" action="/Admin/Login">
+        @Html.AntiForgeryToken()
+        <div>
+            <label for="admin-username">帳號</label>
+            <input id="admin-username" name="username" value="@Model.Username" maxlength="64" autocomplete="username" autocapitalize="none" spellcheck="false" required />
+        </div>
+        <div>
+            <label for="admin-password">密碼</label>
+            <input id="admin-password" name="password" type="password" maxlength="128" autocomplete="current-password" required />
+        </div>
+        <button class="button button-primary" type="submit">登入</button>
+    </form>
+</section>
+<p class="admin-login-back"><a href="/">返回報名首頁</a></p>

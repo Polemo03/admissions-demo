@@ -14,6 +14,7 @@ namespace Admissions.Web.Pages;
 [ResponseCache(NoStore = true, Location = ResponseCacheLocation.None)]
 public class IndexModel(NpgsqlDataSource database, IConfiguration config, ILogger<IndexModel> logger) : PageModel
 {
+    private const string QueryCodeRevisionClaim = "query-code-revision";
     private const string InvalidLogin = "證件號碼或查詢碼不正確。";
     public string? LoginError { get; private set; }
     public bool AccessExpired { get; private set; }
@@ -33,11 +34,12 @@ public class IndexModel(NpgsqlDataSource database, IConfiguration config, ILogge
         if (code.Length != 12) return Reject(InvalidLogin);
 
         long id;
+        long revision;
         try
         {
-            // 用本學期的證件資料查找，登入 Cookie 仍只保存內部報名編號。
+            // 以本期證號確認學生身分，Cookie 記錄報名編號和查詢碼版次。
             await using var command = database.CreateCommand("""
-                SELECT id, query_code_hash FROM applications
+                SELECT id, query_code_hash, query_code_revision FROM applications
                 WHERE smtr = $1 AND identity_type = $2 AND identity_number = $3
                 """);
             command.Parameters.AddWithValue(config["Admissions:Semester"] ?? "DEMO");
@@ -48,6 +50,7 @@ public class IndexModel(NpgsqlDataSource database, IConfiguration config, ILogge
             var hash = found && !reader.IsDBNull(1) ? reader.GetString(1) : null;
             if (!ApplicationQueryCode.Verify(hash, code)) return Reject(InvalidLogin);
             id = reader.GetInt64(0);
+            revision = reader.GetInt64(2);
         }
         catch (NpgsqlException ex)
         {
@@ -56,10 +59,35 @@ public class IndexModel(NpgsqlDataSource database, IConfiguration config, ILogge
         }
 
         var identity = new ClaimsIdentity(
-            [new Claim(ClaimTypes.NameIdentifier, id.ToString(CultureInfo.InvariantCulture))],
+            [new Claim(ClaimTypes.NameIdentifier, id.ToString(CultureInfo.InvariantCulture)),
+             new Claim(QueryCodeRevisionClaim, revision.ToString(CultureInfo.InvariantCulture))],
             CookieAuthenticationDefaults.AuthenticationScheme);
         await HttpContext.SignInAsync(new ClaimsPrincipal(identity));
         return RedirectToPage("/MyApplication");
+    }
+
+    internal static async Task ValidateQueryCodeRevisionAsync(CookieValidatePrincipalContext context)
+    {
+        // 022 前登入的 Cookie 視為第 0 版，重發後也會一起失效。
+        if (long.TryParse(context.Principal?.FindFirstValue(ClaimTypes.NameIdentifier), out var id) &&
+            long.TryParse(context.Principal?.FindFirstValue(QueryCodeRevisionClaim) ?? "0", out var revision))
+        {
+            var services = context.HttpContext.RequestServices;
+            try
+            {
+                var database = services.GetRequiredService<NpgsqlDataSource>();
+                await using var command = database.CreateCommand("SELECT 1 FROM public.applications WHERE id = $1 AND query_code_revision = $2");
+                command.Parameters.AddWithValue(id);
+                command.Parameters.AddWithValue(revision);
+                if (await command.ExecuteScalarAsync(context.HttpContext.RequestAborted) is not null)
+                    return;
+            }
+            catch (NpgsqlException ex)
+            {
+                services.GetRequiredService<ILogger<IndexModel>>().LogError(ex, "學生登入狀態暫時無法確認");
+            }
+        }
+        context.RejectPrincipal();
     }
 
     private PageResult Reject(string message, int status = StatusCodes.Status400BadRequest)

@@ -2,6 +2,8 @@
 @using Admissions.Web.Registration
 @{
     var mark = Model.IsExam ? " *" : "";
+    string? DocumentUrl(long id) => Model.DocumentUrl is { } url
+        ? url(id) : Url.Page("/MyApplication", "Document", new { documentId = id });
 
     bool IsLocked(string kind) => !Model.IsExam && Model.SubmittedFiles.TryGetValue(kind, out var current)
         && current.ReviewStatus == "approved";
@@ -17,7 +19,7 @@
         var name = string.IsNullOrWhiteSpace(document.Filename) ? "已繳交" : document.Filename;
         if (document.ContentType == "application/pdf")
         {
-            var fileUrl = Url.Page("/MyApplication", "Document", new { documentId = document.Id })!;
+            var fileUrl = DocumentUrl(document.Id)!;
             <a class="current-filename" href="@($"/pdfjs/web/viewer.html?file={Uri.EscapeDataString(fileUrl)}")" target="_blank" rel="noopener">@name</a>
         }
         else
@@ -40,7 +42,7 @@
         if (document is not null && document.ContentType.StartsWith("image/", StringComparison.Ordinal))
         {
             <img class="submitted-preview" loading="lazy" alt="目前附件預覽"
-                 src="@Url.Page("/MyApplication", "Document", new { documentId = document.Id })" />
+                 src="@DocumentUrl(document.Id)" />
         }
         if (IsLocked(kind))
         {

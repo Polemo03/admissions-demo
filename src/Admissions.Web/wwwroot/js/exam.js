@@ -3,6 +3,7 @@
 import { preferenceErrors } from "./preference-rules.mjs";
 import { classifyIdentifier } from "./identity-rules.mjs";
 import { setupIdCrops } from "./id-crop.mjs";
+import { setupSignaturePad } from "./signature-pad.mjs";
 import { setupTranscriptPreviews } from "./transcript-previews.mjs?v=attachment-limits-1";
 
 const applicationForm = document.getElementById("application-form");
@@ -256,10 +257,8 @@ document.getElementById("resume-mode").addEventListener("change", updateDocument
 updateDocuments();
 
 const signature = document.getElementById("signature");
-const signatureContext = signature.getContext("2d");
 const signatureError = document.getElementById("signature-error");
 const missingSignature = signatureError.textContent;
-let signing = false;
 let signed = false;
 function setSignatureError(message) {
     signatureError.textContent = message;
@@ -277,30 +276,8 @@ function signatureChanged() {
     setSignatureError(checkedOnce && !signed ? missingSignature : "");
     if (checkedOnce && (hadError || !signatureError.hidden)) updateSummary();
 }
-function signaturePoint(event) {
-    const rect = signature.getBoundingClientRect();
-    return [(event.clientX - rect.left) * signature.width / rect.width, (event.clientY - rect.top) * signature.height / rect.height];
-}
-signature.addEventListener("pointerdown", event => {
-    signing = true;
-    signature.setPointerCapture(event.pointerId);
-    signatureContext.beginPath();
-    signatureContext.moveTo(...signaturePoint(event));
-});
-signature.addEventListener("pointermove", event => {
-    if (!signing) return;
-    signatureContext.lineWidth = 3;
-    signatureContext.lineCap = "round";
-    signatureContext.lineTo(...signaturePoint(event));
-    signatureContext.stroke();
-    signed = true;
-    signatureChanged();
-});
-signature.addEventListener("pointerup", () => { signing = false; });
-signature.addEventListener("pointercancel", () => { signing = false; });
-document.getElementById("clear-signature").addEventListener("click", () => {
-    signatureContext.clearRect(0, 0, signature.width, signature.height);
-    signed = false;
+setupSignaturePad(signature, document.getElementById("clear-signature"), hasInk => {
+    signed = hasInk;
     signatureChanged();
 });
 function updateEducationFields() {

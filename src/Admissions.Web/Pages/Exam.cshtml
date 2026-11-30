@@ -126,34 +126,10 @@
                 <label for="qualification">報考資格 <span class="required-mark" aria-hidden="true">*</span></label>
                 <select id="qualification" required data-label="報考資格" aria-describedby="qualification-hint">
                     <option value="">請選擇報考資格</option>
-                    <option value="01">(一) 公立或經立案之私立高職畢業生。</option>
-                    <option value="02">(二) 應屆或非應屆畢業之普通科高中生。</option>
-                    <option value="03">同等學力資格(1-1) 僅未修習規定修業年限最後一年，因故休學、退學或重讀二年以上且持有證明之高中肄業生。</option>
-                    <option value="04">同等學力資格(1-2) 修滿規定修業年限最後一年之上學期，因故休學或退學一年以上且持有證明之高中肄業生。</option>
-                    <option value="05">同等學力資格(1-3) 修滿規定年限後，因故未能畢業且持有證明之高中肄業生。</option>
-                    <option value="06">同等學力資格(2-1) 修滿三年級下學期後，因故休學或退學一年以上且持有證明之五年制專科肄業生。</option>
-                    <option value="07">同等學力資格(2-2) 修讀四年級或五年級期間，因故休學或退學，或修滿規定年限，因故未能畢業且持有證明之五年制專科肄業生。</option>
-                    <option value="08">同等學力資格(3) 依藝術教育法實施一貫制學制肄業學生，持有修業證明者。</option>
-                    <option value="09">同等學力資格(4) 高級中學及職業進修（補習）學校或實用技能學程（班）三年級（延教班）結業，持有證明者。</option>
-                    <option value="10">同等學力資格(5) 自學進修學力鑑定考試及格，持有高級中學、職業學校或專科學校畢業程度及格證明書。</option>
-                    <option value="11">同等學力資格(6) 知識青年士兵學力鑑別考試及格，持有高中程度及格證明書。</option>
-                    <option value="12">同等學力資格(7) 國軍退除役官兵學力鑑別考試及格，持有高中程度及格證明書。</option>
-                    <option value="13">同等學力資格(8) 軍中隨營補習教育經考試及格，持有高中學力證明書。</option>
-                    <option value="14">同等學力資格(9-1) 公務人員高等考試、普通考試或一等、二等、三等、四等特種考試及格且持有證明者。</option>
-                    <option value="15">同等學力資格(9-2) 專門職業及技術人員高等考試、普通考試或相當等級之特種考試及格且持有證明者。</option>
-                    <option value="16">同等學力資格(10) 持大陸高級中等學校肄業文憑，符合大陸地區學歷採認辦法規定，並有同等學力資格(1)所列情形之一者。</option>
-                    <option value="17">同等學力資格(11-1) 取得丙級技術士證或相當於丙級之單一級技術士證後，從事相關工作經驗五年以上且持有證明者。</option>
-                    <option value="18">同等學力資格(11-2) 取得乙級技術士證或相當於乙級之單一級技術士證後，從事相關工作經驗二年以上且持有證明者。</option>
-                    <option value="19">同等學力資格(11-3) 取得甲級技術士證或相當於甲級之單一級技術士證且持有證明者。</option>
-                    <option value="20">同等學力資格(11-4) 職業訓練機構開設經教育部認可之專科以上教育階段職業繼續教育學分課程及格且持有證明者。</option>
-                    <option value="21">同等學力資格(11-5) 專科以上學校職業繼續教育學分課程及格且持有證明者。</option>
-                    <option value="22">同等學力資格(12-1) 年滿二十二歲，修習專科以上學校推廣教育學分班課程累計達四十學分以上且持有證明者。</option>
-                    <option value="23">同等學力資格(12-2) 年滿二十二歲，修習教育部認可之非正規教育課程累計達四十學分以上且持有證明者。</option>
-                    <option value="24">同等學力資格(12-3) 年滿二十二歲，修習空中大學選修生選修課程（不含推廣教育課程）累計達四十學分以上且持有證明者。</option>
-                    <option value="25">同等學力資格(13-1) 年滿十八歲，修習職業訓練機構開設經學校主管機關認可之高級中等教育階段職業繼續教育學分課程累計達一百五十學分以上，且持有證明者。</option>
-                    <option value="26">同等學力資格(13-2) 年滿十八歲，修習高級中等學校職業繼續教育學分課程累計達一百五十學分以上，且持有證明者。</option>
-                    <option value="27">同等學力資格(14) 空中大學選修生，修畢四十學分以上（不包括推廣教育課程），成績及格，且持有證明者。</option>
-                    <option value="28">同等學力資格(15) 符合高級中等以下教育階段非學校型態實驗教育實施條例第二十九條第二項規定。</option>
+                    @foreach (var (code, label) in QualificationOptions.Labels)
+                    {
+                        <option value="@code">@label</option>
+                    }
                 </select>
                 <small id="qualification-hint" class="field-hint" aria-live="polite">請先選擇報考資格。</small>
                 <span id="qualification-error" class="field-error" hidden></span>
@@ -201,15 +177,7 @@
         </div>
     </fieldset>
     @await Html.PartialAsync("_ApplicationAttachments", new AttachmentForm(IsExam: true))
-    <fieldset>
-        <legend>切結書</legend>
-        <p>報考資格之認定，本校採先考後審制度。</p>
-        <p>考生所繳交之報名文件，本校僅進行初步審核，錄取報到時才審核報考資格，考生成績雖達錄取標準但因報考資格不符者或學經歷證件如與簡章規定不符者或證明文件有不實、假借、冒用、偽造或變造等情事，則撤銷其錄取資格並由考生自負法律責任；經錄取入學後，仍須取消錄取資格並勒令退學，考生不得異議。</p>
-        <p>請使用滑鼠或手指簽名 *</p>
-        <canvas id="signature" width="@SignatureValidator.Width" height="@SignatureValidator.Height" tabindex="-1" aria-label="切結書簽名區"></canvas>
-        <button id="clear-signature" class="button button-secondary" type="button">清除簽名</button>
-        <p id="signature-error" class="field-error" role="alert" hidden>請完成切結書簽名。</p>
-    </fieldset>
+    @await Html.PartialAsync("_StatementSignature")
     <div class="form-actions">
         <a class="button button-secondary" href="/Agree">返回個資告知</a>
         <button id="check-fields" class="button button-primary" type="submit" disabled>檢查資料</button>

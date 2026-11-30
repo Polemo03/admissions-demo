@@ -17,11 +17,19 @@ internal static class ApplicationQueryCode
         return hash is not null && result != PasswordVerificationResult.Failed;
     }
 
-    internal static (string Hash, string ProtectedValue) Issue(IDataProtectionProvider protection, Guid submissionKey)
+    internal static (string Hash, string Code) Generate()
     {
         var code = RandomNumberGenerator.GetString(Alphabet, 12);
+        return (Hasher.HashPassword(string.Empty, code), code);
+    }
+
+    internal static string Format(string code) => $"{code[..4]}-{code[4..8]}-{code[8..]}";
+
+    internal static (string Hash, string ProtectedValue) Issue(IDataProtectionProvider protection, Guid submissionKey)
+    {
+        var (hash, code) = Generate();
         // 雜湊供日後登入驗證；加密副本只供這次送出流程交付原碼。
-        return (Hasher.HashPassword(string.Empty, code), Protector(protection, submissionKey).Protect(code));
+        return (hash, Protector(protection, submissionKey).Protect(code));
     }
 
     internal static string? ReadDisplayValue(IDataProtectionProvider protection, Guid submissionKey, string protectedValue)
@@ -29,7 +37,7 @@ internal static class ApplicationQueryCode
         try
         {
             var code = Protector(protection, submissionKey).Unprotect(protectedValue);
-            return code.Length == 12 ? $"{code[..4]}-{code[4..8]}-{code[8..]}" : null;
+            return code.Length == 12 ? Format(code) : null;
         }
         catch (CryptographicException)
         {

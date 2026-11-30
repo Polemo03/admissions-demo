@@ -81,6 +81,15 @@ Get-Content database/013_student_attachment_options.sql -Raw -Encoding Unicode |
 Get-Content database/014_student_attachment_list.sql -Raw -Encoding Unicode | docker compose -f docker_compose.yml exec -T db psql -v ON_ERROR_STOP=1 -U admissions -d admissions
 Get-Content database/015_student_document_access.sql -Raw -Encoding Unicode | docker compose -f docker_compose.yml exec -T db psql -v ON_ERROR_STOP=1 -U admissions -d admissions
 Get-Content database/016_student_document_supplement.sql -Raw -Encoding Unicode | docker compose -f docker_compose.yml exec -T db psql -v ON_ERROR_STOP=1 -U admissions -d admissions
+Get-Content database/017_admin_accounts.sql -Raw -Encoding Unicode | docker compose -f docker_compose.yml exec -T db psql -v ON_ERROR_STOP=1 -U admissions -d admissions
+Get-Content database/018_admin_application_list.sql -Raw -Encoding Unicode | docker compose -f docker_compose.yml exec -T db psql -v ON_ERROR_STOP=1 -U admissions -d admissions
+Get-Content database/019_admin_application_review.sql -Raw -Encoding Unicode | docker compose -f docker_compose.yml exec -T db psql -v ON_ERROR_STOP=1 -U admissions -d admissions
+Get-Content database/020_student_review_corrections.sql -Raw -Encoding Unicode | docker compose -f docker_compose.yml exec -T db psql -v ON_ERROR_STOP=1 -U admissions -d admissions
+Get-Content database/021_admin_application_details.sql -Raw -Encoding Unicode | docker compose -f docker_compose.yml exec -T db psql -v ON_ERROR_STOP=1 -U admissions -d admissions
+Get-Content database/022_admin_query_code_reissue.sql -Raw -Encoding Unicode | docker compose -f docker_compose.yml exec -T db psql -v ON_ERROR_STOP=1 -U admissions -d admissions
+Get-Content database/023_admin_document_receipt.sql -Raw -Encoding Unicode | docker compose -f docker_compose.yml exec -T db psql -v ON_ERROR_STOP=1 -U admissions -d admissions
+Get-Content database/024_admin_resume_switch.sql -Raw -Encoding Unicode | docker compose -f docker_compose.yml exec -T db psql -v ON_ERROR_STOP=1 -U admissions -d admissions
+Get-Content database/025_admin_audit_read.sql -Raw -Encoding Unicode | docker compose -f docker_compose.yml exec -T db psql -v ON_ERROR_STOP=1 -U admissions -d admissions
 Get-Content database/verify_departments.sql -Raw -Encoding Unicode | docker compose -f docker_compose.yml exec -T db psql -v ON_ERROR_STOP=1 -U admissions -d admissions
 Get-Content database/verify_applications.sql -Raw -Encoding Unicode | docker compose -f docker_compose.yml exec -T db psql -v ON_ERROR_STOP=1 -U admissions -d admissions
 Get-Content database/verify_documents.sql -Raw -Encoding Unicode | docker compose -f docker_compose.yml exec -T db psql -v ON_ERROR_STOP=1 -U admissions -d admissions
@@ -88,11 +97,36 @@ Get-Content database/verify_documents.sql -Raw -Encoding Unicode | docker compos
 
 前四個命令分別建立系所表、設定網站專用帳號、建立報名與志願表及文件版本表。後三個是驗證命令，使用原始 DEMO 示範資料及虛構資料，測試資料在交易中回復；報名及文件測試以負數測試 ID 避免消耗正式編號。這些命令需依序手動執行，不會因啟動容器自動執行；首次執行前應等資料庫啟動完成。`DEMO` 是暫定測試學期。調整 APP_DB_PASSWORD 後須先重新建立 db 容器以更新其環境，再執行第二個命令更新資料庫角色密碼，最後重新建立 web 容器，否則可能無法連線。
 
-既有部署請依序套用尚未執行的 migration 至 016_student_document_supplement，再更新網站。009 授權登入讀取查詢碼雜湊。010 調整首次交付期限和背景清理權限。011 授權按學期及證件號碼查找報名。013 授權讀取原報名的學歷及自傳方式，以顯示適用的附件欄位。014 授權讀取附件清單的基本欄位。015 新增審核狀態並授權網站取得查看及下載所需資料。016 建立補件用的資料庫函式，以交易切換目前版本並保留舊版。若只要建立稽核表，已套用 004 的資料庫可單獨執行 012，無須更新網站。
+既有部署請依序套用尚未執行的 migration 至 025_admin_audit_read，再更新網站。009 授權登入讀取查詢碼雜湊。010 調整首次交付期限和背景清理權限。011 授權按學期及證件號碼查找報名。013 授權讀取原報名的學歷及自傳方式，以顯示適用的附件欄位。014 授權讀取附件清單的基本欄位。015 新增審核狀態並授權網站取得查看及下載所需資料。016 建立補件用的資料庫函式，以交易切換目前版本並保留舊版。若只要建立稽核表，已套用 004 的資料庫可單獨執行 012，無須更新網站。
 
 私有附件儲存基礎已加入 PrivateFileStore：由系統產生不含證號的隨機儲存鍵，以串流保存並計算 SHA-256，單次檔案寫入失敗時清除該份半成品。檔案不加密；SHA-256 只是內容摘要。此層只儲存上層已驗證的內容，本身不判斷圖片或 PDF 是否有效，也不檢查學生身分；正式送出才呼叫此儲存層並寫入文件第 1 版，查詢下載端點待做。內部儲存測試可用 `dotnet run --project tests/StorageChecks/StorageChecks.csproj` 執行。檔案／SQL 失敗協調、重啟孤兒檔清理與還原演練仍待整合，不應視為已完成。
 
 第二個命令會更新同名 admissions_web 角色的密碼；若資料庫原已存在此角色，應先確認它是此 Demo 的專用角色。此腳本會拒絕具超級使用者等高權限屬性的同名角色，但不會移除角色既有的其他授權或角色成員資格。正式部署應另外審核完整權限。
+
+## 建立第一個 Demo 管理員
+
+網站更新、017 套用後，從專案目錄以 PowerShell 7 執行下列命令。設定 12 至 128 字元的密碼。資料庫只收到雜湊，同名帳號已存在時保留原帳號與密碼。
+
+```powershell
+$adminPassword = Read-Host '設定 admin 密碼' -MaskInput
+try {
+    $adminHash = $adminPassword | docker compose -f docker_compose.yml exec -T web dotnet Admissions.Web.dll --hash-admin-password
+    if ($LASTEXITCODE -ne 0 -or $adminHash -cnotmatch '^[A-Za-z0-9+/]+={0,2}$') { throw '無法產生密碼雜湊。' }
+    "INSERT INTO public.admin_accounts (username, password_hash) VALUES ('admin', '$adminHash') ON CONFLICT (username) DO NOTHING RETURNING username;" |
+        docker compose -f docker_compose.yml exec -T db psql -v ON_ERROR_STOP=1 -U admissions -d admissions
+    if ($LASTEXITCODE -ne 0) { throw '無法建立管理員帳號。' }
+} finally {
+    Remove-Variable adminPassword, adminHash -ErrorAction SilentlyContinue
+}
+```
+
+從報名首頁右上角進入「管理員登入」，登入後會開啟管理後台。停用帳號時，由部署者在資料庫將 `admin_accounts.is_active` 改為 `false`，下次開啟後台便會要求重新登入。
+
+管理後台的報名名單依完整招生期別代碼查詢，預設使用 `ADMISSIONS_SMTR`。同一學年的不同期別分開列，切換期別時依該期帶出系組。名單搜尋支援姓名片段、完整證件號碼及完整手機號碼。018 新增名單所需欄位的讀取權限。019 加入管理員審核、學生可見的整筆備註，以及與學生補件共用的版本檢查。020 開放未通過的文字履歷補正、改傳檔案與切結書退件重簽，保留舊版。021 增加後台核對原送出資格、學歷、聯絡與其他報名資料所需的讀取權限。022 讓管理員核對本人後重發本期查詢碼，並撤銷舊碼、舊登入及首次交付。新碼只在成功的那次視窗顯示，由管理員交付。023 開放管理員在本期報名名單代收附件。新版待審，舊版保留，並記錄操作帳號。024 開放把未通過的文字履歷改傳為檔案。原文字保留在歷史，新檔回到待審。在已套用 024 的隔離資料庫可執行 `database/verify_admin_document_receipt.sql` 檢查代收、轉檔、通過鎖定及稽核。
+
+025 授權網站唯讀查閱稽核。管理員從左側「操作紀錄」可依期別、報名編號、操作類型查詢，每頁 25 筆，時間為臺灣時間。學生與文件版本由稽核對象反查，詳細內容可展開中文欄位及原始 JSON。
+
+管理端名單頁提供「匯出 Excel」，沿用表單的期別、第一志願系組、關鍵字及審核篩選，匯出全部符合條件的報名。共 37 欄，包含考生及聯絡資料、資格學歷、志願、各文件及整筆審核狀況、備註。採 ClosedXML 0.105.1 產生 .xlsx，電話與證號保留文字格式。可執行 "./tests/AdminExportChecks.ps1" 驗收，腳本會在 8080 建立虛構資料與臨時帳號並於結束時清除。
 
 ## 檢查與停止
 

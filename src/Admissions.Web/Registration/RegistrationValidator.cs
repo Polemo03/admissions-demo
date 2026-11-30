@@ -5,6 +5,11 @@ namespace Admissions.Web.Registration;
 
 public static class RegistrationValidator
 {
+    public const int MaxResumeParagraphLength = 10000;
+
+    public static bool IsValidResumeParagraph(string value, bool required) =>
+        value.Length <= MaxResumeParagraphLength && (!required || value.Length > 0);
+
     public static Dictionary<string, string> Validate(IReadOnlyDictionary<string, string> data, IReadOnlySet<string> departments, IReadOnlyDictionary<string, string> addresses, DateOnly today)
     {
         // 不信任前端的必填、隱藏及選單限制，依伺服器資料重新檢查。
@@ -31,7 +36,7 @@ public static class RegistrationValidator
         if (!new[] { "父親", "母親", "配偶", "兄弟姊妹", "其他" }.Contains(Value("emergency-relation"))) Error("emergency-relation", "請選擇有效關係。");
         if (Value("education-type") is not ("domestic" or "foreign")) Error("education-type", "請選擇學歷類型。");
         else if (Value("education-type") == "foreign" && identity?.Type != "national") Error("education-type", "國外學歷須使用有效格式的身分證字號。");
-        if (!Enumerable.Range(1, 28).Select(i => i.ToString("D2")).Contains(Value("qualification"))) Error("qualification", "報考資格不正確。");
+        if (!QualificationOptions.Labels.ContainsKey(Value("qualification"))) Error("qualification", "報考資格不正確。");
         if (RequiresEducationDetails(Value("qualification")))
         {
             foreach (var key in new[] { "school-name", "school-department" })
@@ -53,7 +58,7 @@ public static class RegistrationValidator
         if (Value("resume-mode") is not ("file" or "text")) Error("resume-mode", "請選擇自傳填寫方式。");
         if (Value("resume-mode") == "text")
             foreach (var key in new[] { "resume-1", "resume-2", "resume-3" })
-                if (Value(key).Length > 10000 || (key != "resume-3" && Value(key).Length == 0)) Error(key, "前兩段必填，每段至多 10000 字。");
+                if (!IsValidResumeParagraph(Value(key), key != "resume-3")) Error(key, "前兩段必填，每段至多 10000 字。");
         return errors;
     }
 

@@ -1,0 +1,121 @@
+﻿@using Admissions.Web.Pages.Admin
+@model ValueTuple<IndexModel, IndexModel.Applicant>
+@{
+    var (list, applicant) = Model;
+    var documentKinds = IndexModel.DocumentKinds.Where(item => applicant.Documents.ContainsKey(item.Kind)).ToArray();
+}
+<section>
+    <h3>報名文件</h3>
+    @if (documentKinds.Length == 0 && !applicant.HasTextResume)
+    {
+        <p>查無目前版文件。</p>
+    }
+    <div class="admin-document-images">
+        @foreach (var (kind, label) in documentKinds.Where(item => item.Kind is "id_front" or "id_back"))
+        {
+            var document = applicant.Documents[kind];
+            var fileUrl = Url.Page("/Admin/Index", "Document", new { applicationId = applicant.Id, documentId = document.Id, period = list.Period });
+            <figure>
+                <a href="@fileUrl" target="_blank" rel="noopener" data-document-preview="@label" aria-label="放大 @label">
+                    <img src="@fileUrl" loading="lazy" alt="@label" />
+                </a>
+                <figcaption>@label</figcaption>
+            </figure>
+        }
+    </div>
+    <ul class="admin-document-links">
+        @foreach (var (kind, label) in documentKinds.Where(item => item.Kind is not ("id_front" or "id_back")))
+        {
+            var document = applicant.Documents[kind];
+            var fileUrl = Url.Page("/Admin/Index", "Document", new { applicationId = applicant.Id, documentId = document.Id, period = list.Period })!;
+            if (document.ContentType == "application/pdf")
+            {
+                // PDF 連結須由瀏覽器正常開啟，圖片放大事件只掛在圖片連結。
+                var viewerUrl = $"/pdfjs/web/viewer.html?file={Uri.EscapeDataString(fileUrl)}";
+                <li><a href="@viewerUrl" target="_blank" rel="noopener">@label</a></li>
+            }
+            else
+            {
+                <li><a href="@fileUrl" target="_blank" rel="noopener" data-document-preview="@label">@label</a></li>
+            }
+        }
+    </ul>
+    @if (applicant.HasTextResume)
+    {
+        <details class="admin-text-resume">
+            <summary>文字自傳／履歷</summary>
+            <ol>
+                @foreach (var paragraph in applicant.ResumeText.Where(text => !string.IsNullOrWhiteSpace(text)))
+                {
+                    <li>@paragraph</li>
+                }
+            </ol>
+        </details>
+    }
+</section>
+
+<section>
+    <h3>逐份審核</h3>
+    <form class="admin-review-form" method="post" action="/Admin?handler=Review#applicant-@applicant.Id">
+        @if (!list.IsHistorical)
+        {
+            @Html.AntiForgeryToken()
+            <input type="hidden" name="applicationId" value="@applicant.Id" />
+            <input type="hidden" name="period" value="@list.Period" />
+            <input type="hidden" name="revision" value="@applicant.Revision" />
+            <input type="hidden" name="departmentId" value="@list.DepartmentId" />
+            <input type="hidden" name="keyword" value="@list.Keyword" />
+            <input type="hidden" name="reviewFilter" value="@list.ReviewFilter" />
+            <input type="hidden" name="pageNumber" value="@list.PageNumber" />
+        }
+        @foreach (var (kind, label) in documentKinds)
+        {
+            var document = applicant.Documents[kind];
+            if (list.IsHistorical)
+            {
+                <div class="admin-review-row"><span>@label</span><span>@IndexModel.DocumentStatus(document.ReviewStatus)</span></div>
+            }
+            else
+            {
+                <input type="hidden" name="documentIds" value="@document.Id" />
+                <label class="admin-review-row">@label
+                    <select name="statuses">
+                        @foreach (var (value, text) in IndexModel.ReviewStates)
+                        {
+                            <option value="@value" selected="@(value == document.ReviewStatus)">@text</option>
+                        }
+                    </select>
+                </label>
+            }
+        }
+        @if (applicant.HasTextResume)
+        {
+            if (list.IsHistorical)
+            {
+                <div class="admin-review-row"><span>文字自傳／履歷</span><span>@IndexModel.DocumentStatus(applicant.ResumeStatus)</span></div>
+            }
+            else
+            {
+                <label class="admin-review-row">文字自傳／履歷
+                    <select name="resumeStatus">
+                        @foreach (var (value, text) in IndexModel.ReviewStates)
+                        {
+                            <option value="@value" selected="@(value == applicant.ResumeStatus)">@text</option>
+                        }
+                    </select>
+                </label>
+            }
+        }
+        <div class="admin-review-result">
+            <strong>整筆資格結果</strong>
+            <span data-status="@applicant.ReviewStatus">@IndexModel.ApplicationStatus(applicant.ReviewStatus)</span>
+        </div>
+        <label class="admin-review-note">審核備註（學生可見）
+            <textarea name="note" maxlength="1000" rows="2" readonly="@list.IsHistorical">@applicant.Note</textarea>
+        </label>
+        @if (!list.IsHistorical)
+        {
+            <button type="submit" class="button button-primary">儲存審核</button>
+        }
+    </form>
+</section>

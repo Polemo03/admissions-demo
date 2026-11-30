@@ -1,0 +1,33 @@
+﻿<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>@ViewData["Title"] · 招生管理後台</title>
+    <link rel="stylesheet" href="/css/site.css?v=admin-login" />
+    <link rel="stylesheet" href="/css/admin.css?v=audit-1" />
+</head>
+<body>
+    <a class="skip-link" href="#main-content">跳至主要內容</a>
+    <div class="admin-shell">
+        <aside class="admin-sidebar">
+            <div class="admin-brand">招生管理後台</div>
+            <nav aria-label="後台選單">
+                <a href="/Admin" aria-current="@(ViewContext.RouteData.Values["page"]?.ToString() == "/Admin/Index" ? "page" : null)">報名與文件審核</a>
+                <a href="/Admin/Audit" aria-current="@(ViewContext.RouteData.Values["page"]?.ToString() == "/Admin/Audit" ? "page" : null)">操作紀錄</a>
+            </nav>
+            <div class="admin-account">
+                <p>登入帳號：@User.Identity?.Name</p>
+                <form method="post" action="/Admin?handler=Logout">
+                    @Html.AntiForgeryToken()
+                    <button type="submit">登出</button>
+                </form>
+            </div>
+        </aside>
+        <main id="main-content" class="admin-main" tabindex="-1">
+            @RenderBody()
+        </main>
+    </div>
+    @await RenderSectionAsync("Scripts", required: false)
+</body>
+</html>
