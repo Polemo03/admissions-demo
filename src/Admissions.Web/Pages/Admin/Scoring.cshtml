@@ -1,0 +1,216 @@
+@page
+@model Admissions.Web.Pages.Admin.ScoringModel
+@{
+    Layout = "_AdminLayout";
+    ViewData["Title"] = "教授評分";
+}
+
+<h1>教授評分</h1>
+<form id="admin-search" class="admin-filters admin-scoring-filters" method="post" action="/Admin/Scoring?handler=Search">
+    @Html.AntiForgeryToken()
+    <label for="admin-period">
+        招生期別
+        <select id="admin-period" name="period" onchange="this.form.requestSubmit()">
+            @foreach (var period in Model.Periods)
+            {
+                <option value="@period" selected="@(period == Model.Period)">@period</option>
+            }
+        </select>
+    </label>
+    <label for="admin-department">
+        評分系所
+        <select id="admin-department" name="departmentId">
+            <option value="0" selected="@(Model.DepartmentId == 0)">全部系組</option>
+            @foreach (var department in Model.Departments)
+            {
+                <option value="@department.Id" selected="@(department.Id == Model.DepartmentId)">@department.Name</option>
+            }
+        </select>
+    </label>
+    <label for="admin-keyword">
+        關鍵字
+        <input id="admin-keyword" type="search" name="keyword" maxlength="50"
+               placeholder="姓名、完整證號、手機號碼" value="@Model.Keyword" autocomplete="off" />
+    </label>
+    <button class="button button-primary" type="submit">查詢</button>
+</form>
+
+@if (Model.ScoreMessage is { } message)
+{
+    <p class="admin-list-message" role="@(Model.ScoreSaved ? "status" : "alert")">@message</p>
+}
+@if (Model.SearchError is { } error)
+{
+    <p class="admin-list-message" role="alert">@error</p>
+}
+else
+{
+    <p class="admin-list-message">共 @Model.TotalCount 筆評分，涉及 @Model.TotalStudentCount 位學生</p>
+    @if (Model.Applicants.Count == 0)
+    {
+        <p class="admin-empty">查無符合條件的評分資料。</p>
+    }
+    <div class="admin-list">
+        @foreach (var applicant in Model.Applicants)
+        {
+            <article class="admin-record" id="applicant-@applicant.Id-@applicant.ScoreDepartmentId" aria-labelledby="applicant-title-@applicant.Id-@applicant.ScoreDepartmentId">
+                <header class="admin-record-header">
+                    <h2 id="applicant-title-@applicant.Id-@applicant.ScoreDepartmentId">@applicant.Name <span>報名編號 @applicant.Id ／ @applicant.ScoreDepartmentName ／ 第 @applicant.ChoiceOrder 志願</span></h2>
+                </header>
+                <section class="admin-applicant-summary">
+                    <h3>考生資料</h3>
+                        <dl class="admin-applicant-facts">
+                            <div><dt>@(applicant.Details.IdentityType == "resident" ? "居留證號碼" : "身分證號碼")</dt><dd>@applicant.Identity</dd></div>
+                            <div><dt>性別／出生日期</dt><dd>@(applicant.Details.Sex == "male" ? "男" : "女") ／ @applicant.Details.BirthDate.ToString("yyyy/MM/dd")</dd></div>
+                            <div><dt>手機號碼</dt><dd>@applicant.Mobile</dd></div>
+                            <div><dt>送出時間</dt><dd>@applicant.SubmittedAt.ToString("yyyy/MM/dd HH:mm")</dd></div>
+                            <div><dt>報考志願</dt><dd>
+                                <ol class="admin-preferences">
+                                    @foreach (var preference in applicant.Details.Preferences)
+                                    {
+                                        <li>@preference</li>
+                                    }
+                                </ol>
+                            </dd></div>
+                        </dl>
+                        <h3 class="admin-education">報考資格與學歷</h3>
+                        <dl class="admin-applicant-facts">
+                            <div class="admin-fact-wide"><dt>報考資格</dt><dd>@applicant.Details.Qualification</dd></div>
+                            <div><dt>學歷類型</dt><dd>@(applicant.Details.EducationType == "foreign" ? "國外學歷" : "國內學歷")</dd></div>
+                            <div><dt>畢肄業學校</dt><dd>@(applicant.Details.School ?? "—")</dd></div>
+                            <div><dt>畢肄業科系</dt><dd>@(applicant.Details.SchoolDepartment ?? "—")</dd></div>
+                            <div><dt>離校年月</dt><dd>@(applicant.Details.LeavingMonth?.ToString("yyyy-MM") ?? "—")</dd></div>
+                        </dl>
+                        <details class="admin-contact">
+                            <summary>聯絡資訊與緊急聯絡人</summary>
+                            <dl class="admin-applicant-facts">
+                                <div><dt>聯絡電話（市話）</dt><dd>@(applicant.Details.Telephone ?? "—")</dd></div>
+                                <div><dt>電子郵件</dt><dd>@applicant.Details.Email</dd></div>
+                                <div><dt>地址</dt><dd>@applicant.Details.Address</dd></div>
+                                <div><dt>緊急聯絡人</dt><dd>@applicant.Details.EmergencyName（@applicant.Details.EmergencyRelation）</dd></div>
+                                <div><dt>聯絡人市話</dt><dd>@applicant.Details.EmergencyTelephone</dd></div>
+                                <div><dt>聯絡人手機</dt><dd>@applicant.Details.EmergencyMobile</dd></div>
+                            </dl>
+                        </details>
+                </section>
+                <div class="admin-record-columns">
+                    @await Html.PartialAsync("_ScoringDocuments", (Model, applicant))
+                    <section>
+                        <h3>評分</h3>
+                        <form class="admin-review-form" method="post" action="/Admin/Scoring?handler=Save#applicant-@applicant.Id-@applicant.ScoreDepartmentId">
+                            @Html.AntiForgeryToken()
+                            <input type="hidden" name="applicationId" value="@applicant.Id" />
+                            <input type="hidden" name="period" value="@Model.Period" />
+                            <input type="hidden" name="departmentId" value="@Model.DepartmentId" />
+                            <input type="hidden" name="scoreDepartmentId" value="@applicant.ScoreDepartmentId" />
+                            <input type="hidden" name="keyword" value="@Model.Keyword" />
+                            <input type="hidden" name="pageNumber" value="@Model.PageNumber" />
+                            <input type="hidden" name="scoreRevision" value="@applicant.ScoreRevision" />
+                            <label class="admin-review-row">書審成績
+                                <input type="number" name="writtenScore" min="0" max="100" step="0.1" placeholder="0–100"
+                                       aria-label="@applicant.Name @applicant.ScoreDepartmentName 書審成績" value="@Admissions.Web.Pages.Admin.ScoringModel.FormatScore(applicant.WrittenScore)" />
+                            </label>
+                            <label class="admin-review-row">面試成績
+                                <input type="number" name="interviewScore" min="0" max="100" step="0.1" placeholder="0–100"
+                                       aria-label="@applicant.Name @applicant.ScoreDepartmentName 面試成績" value="@Admissions.Web.Pages.Admin.ScoringModel.FormatScore(applicant.InterviewScore)" />
+                            </label>
+                            <p>最後儲存：@(applicant.LastSavedAt is { } savedAt ? $"{applicant.LastSavedBy} {savedAt:yyyy/MM/dd HH:mm:ss}" : "尚無紀錄")</p>
+                            <button class="button button-primary" type="submit">儲存成績</button>
+                        </form>
+                    </section>
+                </div>
+            </article>
+        }
+    </div>
+    @if (Model.PageCount > 1)
+    {
+        <nav class="admin-pagination" aria-label="評分名單分頁">
+            <button class="button button-secondary" type="submit" form="admin-search" name="pageNumber"
+                    value="@(Model.PageNumber - 1)" disabled="@(Model.PageNumber == 1)">上一頁</button>
+            <span>第 @Model.PageNumber／@Model.PageCount 頁</span>
+            <button class="button button-secondary" type="submit" form="admin-search" name="pageNumber"
+                    value="@(Model.PageNumber + 1)" disabled="@(Model.PageNumber == Model.PageCount)">下一頁</button>
+        </nav>
+    }
+}
+
+<dialog class="admin-document-dialog" id="admin-document-preview" aria-labelledby="admin-document-title">
+    <div class="admin-preview-header">
+        <h2 id="admin-document-title">附件預覽</h2>
+        <form method="dialog"><button class="button button-secondary" type="submit">關閉預覽</button></form>
+    </div>
+    <div class="admin-preview-tools" role="group" aria-label="圖片調整">
+        <button class="button button-secondary" type="button" data-rotate="-90" disabled>向左旋轉</button>
+        <button class="button button-secondary" type="button" data-rotate="90" disabled>向右旋轉</button>
+        <button class="button button-secondary" type="button" data-zoom="-25" disabled>縮小</button>
+        <button class="button button-secondary" type="button" data-zoom="25" disabled>放大</button>
+        <button class="button button-secondary" type="button" data-fit disabled>符合視窗</button>
+        <output id="admin-preview-scale" aria-live="polite"></output>
+    </div>
+    <div class="admin-preview-viewport" tabindex="0" role="region" aria-label="圖片檢視區">
+        <div class="admin-preview-frame"><img id="admin-document-image" alt="" /></div>
+    </div>
+</dialog>
+
+@section Scripts {
+    <script type="module">
+        const preview = document.getElementById("admin-document-preview");
+        const image = document.getElementById("admin-document-image");
+        const title = document.getElementById("admin-document-title");
+        const tools = preview.querySelector(".admin-preview-tools");
+        const viewport = preview.querySelector(".admin-preview-viewport");
+        const frame = preview.querySelector(".admin-preview-frame");
+        const scale = document.getElementById("admin-preview-scale");
+        let rotation = 0;
+        let zoom = 100;
+
+        function updateImage() {
+            if (!preview.open || !image.naturalWidth) return;
+            const sideways = rotation % 180 !== 0;
+            const width = sideways ? image.naturalHeight : image.naturalWidth;
+            const height = sideways ? image.naturalWidth : image.naturalHeight;
+            // 依旋轉後的尺寸建立捲動範圍，放大時四角都能看得到。
+            const fit = Math.min(viewport.clientWidth / width, viewport.clientHeight / height, 1);
+            const factor = fit * zoom / 100;
+            frame.style.width = `${width * factor}px`;
+            frame.style.height = `${height * factor}px`;
+            image.style.width = `${image.naturalWidth * factor}px`;
+            image.style.height = `${image.naturalHeight * factor}px`;
+            image.style.transform = `translate(-50%, -50%) rotate(${rotation}deg)`;
+            frame.hidden = false;
+            scale.textContent = `${zoom}%（相對於符合視窗）`;
+            for (const button of tools.querySelectorAll("button")) button.disabled = false;
+            tools.querySelector('[data-zoom="-25"]').disabled = zoom <= 50;
+            tools.querySelector('[data-zoom="25"]').disabled = zoom >= 400;
+        }
+
+        image.addEventListener("load", updateImage);
+        image.addEventListener("error", () => { scale.textContent = "圖片無法載入。"; });
+        new ResizeObserver(updateImage).observe(viewport);
+        tools.addEventListener("click", event => {
+            const button = event.target.closest("button");
+            if (!button || button.disabled) return;
+            if (button.hasAttribute("data-fit")) zoom = 100;
+            rotation = (rotation + Number(button.dataset.rotate ?? 0) + 360) % 360;
+            zoom = Math.max(50, Math.min(400, zoom + Number(button.dataset.zoom ?? 0)));
+            updateImage();
+        });
+
+        document.querySelector(".admin-list")?.addEventListener("click", event => {
+            const link = event.target.closest("[data-document-preview]");
+            if (!link?.dataset.documentPreview || event.ctrlKey || event.metaKey || event.shiftKey || event.altKey || !preview.showModal) return;
+            event.preventDefault();
+            title.textContent = link.dataset.documentPreview;
+            image.alt = link.dataset.documentPreview;
+            rotation = 0;
+            zoom = 100;
+            frame.hidden = true;
+            scale.textContent = "載入中…";
+            for (const button of tools.querySelectorAll("button")) button.disabled = true;
+            preview.showModal();
+            viewport.scrollTo(0, 0);
+            image.src = link.href;
+        });
+        preview.addEventListener("close", () => image.removeAttribute("src"));
+    </script>
+}

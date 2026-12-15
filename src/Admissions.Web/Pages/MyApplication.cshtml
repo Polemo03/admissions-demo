@@ -32,6 +32,33 @@ else if (Model.FirstDelivery)
     }
 </ol>
 
+@if (!Model.FirstDelivery)
+{
+    <section class="panel" id="student-admission-results" aria-labelledby="student-admission-title">
+        <h2 id="student-admission-title">錄取結果</h2>
+        @if (Model.AdmissionVersion is { } version)
+        {
+            <p>第 @version 版 ／ 排序時間：@Model.AdmissionTime?.ToString("yyyy/MM/dd HH:mm:ss")</p>
+            @if (Model.AdmissionResults.Count == 0)
+            {
+                <p>本次未列入正取或備取。</p>
+            }
+            else
+            {
+                <ul>
+                @foreach (var result in Model.AdmissionResults)
+                {
+                    <li>@result.Department：@(result.Status == "admitted" ? "正取" : $"備取 {result.Rank}")</li>
+                }
+                </ul>
+            }
+        }
+        else
+        {
+            <p>尚未產生錄取結果。</p>
+        }
+    </section>
+}
 @if (Model.ReviewNote is { Length: > 0 } reviewNote)
 {
     <section class="panel" aria-labelledby="review-note-title">

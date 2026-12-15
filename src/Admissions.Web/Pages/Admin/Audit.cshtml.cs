@@ -34,7 +34,7 @@ public sealed class AuditModel(NpgsqlDataSource database, IConfiguration config,
         }
         try
         {
-            await using (var periods = database.CreateCommand("SELECT DISTINCT smtr FROM public.applications ORDER BY smtr DESC"))
+            await using (var periods = database.CreateCommand("SELECT smtr FROM public.applications UNION SELECT smtr FROM public.departments ORDER BY smtr DESC"))
             await using (var rows = await periods.ExecuteReaderAsync(cancellationToken))
                 while (await rows.ReadAsync(cancellationToken)) Periods.Add(rows.GetString(0));
             if (Period != "" && !Periods.Contains(Period)) Periods.Insert(0, Period);
@@ -49,7 +49,7 @@ public sealed class AuditModel(NpgsqlDataSource database, IConfiguration config,
                 LEFT JOIN public.application_documents d ON d.id = e.document_id
                 LEFT JOIN public.applications a ON a.id = COALESCE(e.application_id, d.application_id)
                 LEFT JOIN public.admin_accounts actor ON actor.id = e.actor_id
-                WHERE ($1 = '' OR a.smtr = $1) AND ($2 = 0 OR a.id = $2)
+                WHERE ($1 = '' OR coalesce(a.smtr, e.details->>'smtr') = $1) AND ($2 = 0 OR a.id = $2)
                     AND ($3 = '' OR e.action = $3)
                 """;
             await using (var count = database.CreateCommand("SELECT count(*) " + source))
@@ -61,7 +61,7 @@ public sealed class AuditModel(NpgsqlDataSource database, IConfiguration config,
             }
             PageNumber = Math.Clamp(pageNumber ?? 1, 1, PageCount);
             await using var command = database.CreateCommand("""
-                SELECT e.id, e.occurred_at, e.actor_id, actor.username, a.smtr, a.id, a.applicant_name,
+                SELECT e.id, e.occurred_at, e.actor_id, actor.username, coalesce(a.smtr, e.details->>'smtr'), a.id, a.applicant_name,
                     e.document_id, d.kind, d.version, e.action, e.outcome, e.details::text
                 """ + " " + source + " ORDER BY e.occurred_at DESC, e.id DESC LIMIT 25 OFFSET $4");
             command.Parameters.AddWithValue(Period);
@@ -93,7 +93,9 @@ public sealed class AuditModel(NpgsqlDataSource database, IConfiguration config,
     {
         "document_review" => "文件審核", "text_resume_review" => "文字履歷審核",
         "application_review_note" => "修改審核備註", "query_code_reissue" => "重發查詢碼",
-        "admin_document_receipt" => "代收補件", _ => value
+        "admin_document_receipt" => "代收補件", "application_score" => "評分異動",
+        "admission_settings" => "調整比重與名額", "admission_lottery" => "配發固定籤號",
+        "admission_ranking" => "排序正備取", _ => value
     };
     public static string OutcomeLabel(string value) => value switch
     {
@@ -104,13 +106,22 @@ public sealed class AuditModel(NpgsqlDataSource database, IConfiguration config,
     public static string DetailLabel(string value) => value switch
     {
         "before" => "修改前", "after" => "修改後", "kind" => "文件種類",
-        "previous_document_id" => "舊文件編號", "previous_review_revision" => "原審核序號", _ => value
+        "smtr" => "招生期別", "department_id" => "系所編號",
+        "lottery_number" => "固定籤號",
+        "run_id" => "排序紀錄編號", "ranking_version" => "排序版本",
+        "admitted_count" => "正取人數", "waitlisted_count" => "備取筆數",
+        "previous_document_id" => "舊文件編號", "previous_review_revision" => "原審核序號",
+        "previous_written_score" => "修改前書審成績", "written_score" => "修改後書審成績",
+        "previous_interview_score" => "修改前面試成績", "interview_score" => "修改後面試成績",
+        "actor_role" => "操作身分", "score_revision" => "成績版次", _ => value
     };
     public static string DetailValue(string action, JsonProperty property)
     {
         var value = property.Value.ValueKind == JsonValueKind.String
             ? property.Value.GetString()! : property.Value.ToString();
         if (property.Name == "kind") return DocumentLabel(value);
+        if (action == "application_score" && property.Name == "actor_role")
+            return value switch { "admin" => "管理員", "chair" => "系主任", _ => value };
         // 備註原文即使剛好等於狀態代碼，也須如實顯示。
         if ((action == "document_review" || action == "text_resume_review") &&
             (property.Name == "before" || property.Name == "after"))

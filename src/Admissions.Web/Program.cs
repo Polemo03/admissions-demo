@@ -5,6 +5,12 @@ using Microsoft.AspNetCore.DataProtection;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.AspNetCore.StaticFiles;
 
+if (args is ["--prepare-demo"])
+{
+    await Admissions.Web.Registration.DemoSetup.PrepareAsync();
+    return;
+}
+
 if (args is ["--hash-admin-password"])
 {
     var password = Console.ReadLine();
@@ -25,9 +31,18 @@ builder.Services.AddRazorPages(options =>
 {
     options.Conventions.AuthorizeFolder("/Admin", LoginModel.Scheme);
     options.Conventions.AllowAnonymousToPage("/Admin/Login");
+    // 除評分頁外，既有及後續新增的管理頁預設都只開放管理員。
+    options.Conventions.AddFolderApplicationModelConvention("/Admin", model =>
+    {
+        if (model.ViewEnginePath != "/Admin/Scoring")
+            model.Filters.Add(new Microsoft.AspNetCore.Mvc.Authorization.AuthorizeFilter("Administrator"));
+    });
 });
 builder.Services.AddAuthorizationBuilder().AddPolicy(LoginModel.Scheme, policy =>
-    policy.AddAuthenticationSchemes(LoginModel.Scheme).RequireAuthenticatedUser());
+    policy.AddAuthenticationSchemes(LoginModel.Scheme).RequireAuthenticatedUser()
+        .RequireRole(LoginModel.AdministratorRole, LoginModel.ChairRole))
+    .AddPolicy("Administrator", policy => policy.AddAuthenticationSchemes(LoginModel.Scheme)
+        .RequireAuthenticatedUser().RequireRole(LoginModel.AdministratorRole));
 builder.Services.AddAuthentication(CookieAuthenticationDefaults.AuthenticationScheme).AddCookie(options =>
 {
     options.Cookie.Name = "Admissions.Student";
@@ -44,6 +59,11 @@ builder.Services.AddAuthentication(CookieAuthenticationDefaults.AuthenticationSc
     options.ExpireTimeSpan = TimeSpan.FromHours(2);
     options.SlidingExpiration = false;
     options.Events.OnValidatePrincipal = LoginModel.ValidatePrincipalAsync;
+    options.Events.OnRedirectToAccessDenied = context =>
+    {
+        context.Response.StatusCode = StatusCodes.Status403Forbidden;
+        return Task.CompletedTask;
+    };
 });
 builder.Services.AddRateLimiter(options =>
 {

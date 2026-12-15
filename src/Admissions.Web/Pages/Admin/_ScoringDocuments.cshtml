@@ -1,0 +1,55 @@
+@using Admissions.Web.Pages.Admin
+@model ValueTuple<ScoringModel, ScoringModel.Applicant>
+@{
+    var (list, applicant) = Model;
+    var documentKinds = IndexModel.DocumentKinds.Where(item => applicant.Documents.ContainsKey(item.Kind)).ToArray();
+}
+<section>
+    <h3>報名文件</h3>
+    @if (documentKinds.Length == 0 && !applicant.HasTextResume)
+    {
+        <p>查無目前版文件。</p>
+    }
+    <div class="admin-document-images">
+        @foreach (var (kind, label) in documentKinds.Where(item => item.Kind is "id_front" or "id_back"))
+        {
+            var document = applicant.Documents[kind];
+            var fileUrl = Url.Page("/Admin/Scoring", "Document", new { applicationId = applicant.Id, documentId = document.Id, period = list.Period });
+            <figure>
+                <a href="@fileUrl" target="_blank" rel="noopener" data-document-preview="@label" aria-label="放大 @label">
+                    <img src="@fileUrl" loading="lazy" alt="@label" />
+                </a>
+                <figcaption>@label</figcaption>
+            </figure>
+        }
+    </div>
+    <ul class="admin-document-links">
+        @foreach (var (kind, label) in documentKinds.Where(item => item.Kind is not ("id_front" or "id_back")))
+        {
+            var document = applicant.Documents[kind];
+            var fileUrl = Url.Page("/Admin/Scoring", "Document", new { applicationId = applicant.Id, documentId = document.Id, period = list.Period })!;
+            if (document.ContentType == "application/pdf")
+            {
+                // PDF 連結須由瀏覽器正常開啟，圖片放大事件只掛在圖片連結。
+                var viewerUrl = $"/pdfjs/web/viewer.html?file={Uri.EscapeDataString(fileUrl)}";
+                <li><a href="@viewerUrl" target="_blank" rel="noopener">@label</a></li>
+            }
+            else
+            {
+                <li><a href="@fileUrl" target="_blank" rel="noopener" data-document-preview="@label">@label</a></li>
+            }
+        }
+    </ul>
+    @if (applicant.HasTextResume)
+    {
+        <details class="admin-text-resume">
+            <summary>文字自傳／履歷</summary>
+            <ol>
+                @foreach (var paragraph in applicant.ResumeText.Where(text => !string.IsNullOrWhiteSpace(text)))
+                {
+                    <li>@paragraph</li>
+                }
+            </ol>
+        </details>
+    }
+</section>

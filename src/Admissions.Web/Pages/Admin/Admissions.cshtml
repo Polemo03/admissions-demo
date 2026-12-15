@@ -1,0 +1,96 @@
+@page
+@model Admissions.Web.Pages.Admin.AdmissionsModel
+@{
+    Layout = "_AdminLayout";
+    ViewData["Title"] = "排序正備取";
+}
+<h1>排序正備取</h1>
+<p>招生期別：@Model.Period</p>
+@if (Model.Message is not null)
+{
+    <p role="status">@Model.Message</p>
+}
+<details open="@Model.SettingsOpen">
+    <summary class="button">調整比重與名額</summary>
+    <form method="post" action="/Admin/Admissions?handler=Save">
+        @Html.AntiForgeryToken()
+        <div class="admin-audit-scroll">
+            <table class="admin-audit-table">
+                <thead><tr><th scope="col">系所</th><th scope="col">書審比重</th><th scope="col">面試比重</th><th scope="col">正取名額</th></tr></thead>
+                <tbody>
+                @for (var i = 0; i < Model.Settings.Count; i++)
+                {
+                    var row = Model.Settings[i];
+                    <tr>
+                        <th scope="row">
+                            @row.Name
+                            <input type="hidden" name="Settings[@i].DepartmentId" value="@row.DepartmentId" />
+                            <input type="hidden" name="Settings[@i].Revision" value="@row.Revision" />
+                        </th>
+                        <td><input type="number" name="Settings[@i].WrittenWeight" value="@row.WrittenWeight" aria-label="@row.Name 書審比重" min="0" max="1" step="any" required /></td>
+                        <td><input type="number" name="Settings[@i].InterviewWeight" value="@row.InterviewWeight" aria-label="@row.Name 面試比重" min="0" max="1" step="any" required /></td>
+                        <td><input type="number" name="Settings[@i].AdmissionQuota" value="@row.AdmissionQuota" aria-label="@row.Name 正取名額" min="0" max="2147483647" step="1" required /></td>
+                    </tr>
+                }
+                </tbody>
+            </table>
+        </div>
+        <p>每系書審與面試比重須介於 0–1，合計為 1；所有欄位皆必填。</p>
+        <button class="button button-primary" type="submit" disabled="@(Model.Settings.Count == 0)">儲存設定</button>
+    </form>
+</details>
+<p>資格通過 @Model.EligibleCount 人，尚缺評分 @Model.MissingScoreCount 人。</p>
+<form method="post" action="/Admin/Admissions?handler=Rank">
+    @Html.AntiForgeryToken()
+    <button class="button button-primary" type="submit" disabled="@(!Model.CanRank)" aria-describedby="ranking-hint">排序正備取</button>
+    <span id="ranking-hint">@(Model.MissingScoreCount > 0 ? "全部學生評分完畢後才能排序" : Model.EligibleCount == 0 ? "目前沒有可排序的學生。" : !Model.HasCompleteSettings ? "請先完整儲存各系比重與名額。" : "")</span>
+</form>
+@if (Model.Ranking is { } ranking)
+{
+    <section data-ranking-version="@ranking.Version" aria-labelledby="ranking-result-title">
+        <h2 id="ranking-result-title">正備取結果</h2>
+        <p>第 @ranking.Version 版 ／ @ranking.CreatedAt.ToString("yyyy/MM/dd HH:mm:ss") ／ @ranking.Actor</p>
+        <p>排序成功後即供學生本人查詢；以下為最後一次成功保存的結果。</p>
+        @if (ranking.IsStale)
+        {
+            <p role="alert">目前資料已變更，請重新排序；學生仍可查閱上次成功的結果。</p>
+        }
+        @foreach (var department in Model.Results.GroupBy(row => new { row.DepartmentId, row.DepartmentName }))
+        {
+            <h3>@department.Key.DepartmentName</h3>
+            <div class="admin-audit-scroll">
+                <table class="admin-audit-table">
+                    <thead><tr><th scope="col">結果</th><th scope="col">學生</th><th scope="col">志願序</th><th scope="col">加權總分</th><th scope="col">書審</th><th scope="col">面試</th><th scope="col">固定籤號</th></tr></thead>
+                    <tbody>
+                    @foreach (var row in department)
+                    {
+                        <tr><td>@(row.Status == "admitted" ? "正取" : $"備取 {row.Rank}")</td><td>@row.Name（@row.ApplicationId）</td><td>@row.ChoiceOrder</td><td>@row.TotalScore</td><td>@row.WrittenScore</td><td>@row.InterviewScore</td><td><code>@row.LotteryNumber</code></td></tr>
+                    }
+                    </tbody>
+                </table>
+            </div>
+        }
+    </section>
+}
+<details>
+    <summary>籤號明細（@Model.Lottery.Count 人）</summary>
+    <p>每位學生跨系共用固定籤號，總分及書審仍同分時以籤號較小者優先；資料異動後沿用原號碼。</p>
+    @if (Model.Lottery.Count == 0)
+    {
+        <p>尚未配發籤號。</p>
+    }
+    else
+    {
+        <div class="admin-audit-scroll">
+            <table class="admin-audit-table">
+                <thead><tr><th scope="col">報名編號</th><th scope="col">姓名</th><th scope="col">固定籤號</th><th scope="col">配發帳號</th><th scope="col">配發時間</th></tr></thead>
+                <tbody>
+                @foreach (var entry in Model.Lottery)
+                {
+                    <tr><td>@entry.ApplicationId</td><td>@entry.Name</td><td><code>@entry.Number</code></td><td>@entry.Actor</td><td>@entry.CreatedAt.ToString("yyyy/MM/dd HH:mm:ss")</td></tr>
+                }
+                </tbody>
+            </table>
+        </div>
+    }
+</details>

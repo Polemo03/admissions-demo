@@ -8,3 +8,4 @@
 /artifacts/ui-preview/
 # 網站本機執行時的附件與資料保護金鑰。
 /src/Admissions.Web/data/
+/.deployment/

@@ -15,6 +15,9 @@ namespace Admissions.Web.Pages.Admin;
 public class LoginModel(NpgsqlDataSource database, ILogger<LoginModel> logger) : PageModel
 {
     internal const string Scheme = "Admin";
+    internal const string AdministratorRole = "admin";
+    internal const string ChairRole = "chair";
+    internal const string DepartmentClaim = "department_id";
     private const string InvalidLogin = "帳號或密碼不正確。";
     private static readonly PasswordHasher<string> Hasher = new();
     private static readonly string MissingPasswordHash = Hasher.HashPassword(string.Empty, Guid.NewGuid().ToString("N"));
@@ -31,10 +34,13 @@ public class LoginModel(NpgsqlDataSource database, ILogger<LoginModel> logger) :
         Username = account;
 
         long id;
+        string role;
+        long? departmentId;
         try
         {
             await using var command = database.CreateCommand("""
-                SELECT id, password_hash FROM public.admin_accounts WHERE username = $1 AND is_active
+                SELECT id, password_hash, role, department_id
+                FROM public.admin_accounts WHERE username = $1 AND is_active
                 """);
             command.Parameters.AddWithValue(account);
             await using var reader = await command.ExecuteReaderAsync(cancellationToken);
@@ -44,6 +50,8 @@ public class LoginModel(NpgsqlDataSource database, ILogger<LoginModel> logger) :
             if (!found || result == PasswordVerificationResult.Failed)
                 return Reject(InvalidLogin);
             id = reader.GetInt64(0);
+            role = reader.GetString(2);
+            departmentId = reader.IsDBNull(3) ? null : reader.GetInt64(3);
         }
         catch (NpgsqlException ex)
         {
@@ -51,26 +59,46 @@ public class LoginModel(NpgsqlDataSource database, ILogger<LoginModel> logger) :
             return Reject("目前無法登入，請稍後重試。", StatusCodes.Status503ServiceUnavailable);
         }
 
+        await HttpContext.SignInAsync(Scheme, CreatePrincipal(id, account, role, departmentId));
+        return RedirectToPage(role == ChairRole ? "/Admin/Scoring" : "/Admin/Index");
+    }
+
+    public async Task<IActionResult> OnPostLogoutAsync()
+    {
+        await HttpContext.SignOutAsync(Scheme);
+        return RedirectToPage("/Admin/Login");
+    }
+
+    private static ClaimsPrincipal CreatePrincipal(long id, string account, string role, long? departmentId)
+    {
         var identity = new ClaimsIdentity(
             [new Claim(ClaimTypes.NameIdentifier, id.ToString(CultureInfo.InvariantCulture)),
-             new Claim(ClaimTypes.Name, account)], Scheme);
-        await HttpContext.SignInAsync(Scheme, new ClaimsPrincipal(identity));
-        return RedirectToPage("/Admin/Index");
+             new Claim(ClaimTypes.Name, account), new Claim(ClaimTypes.Role, role)], Scheme);
+        if (departmentId is long department)
+            identity.AddClaim(new Claim(DepartmentClaim, department.ToString(CultureInfo.InvariantCulture)));
+        return new ClaimsPrincipal(identity);
     }
 
     internal static async Task ValidatePrincipalAsync(CookieValidatePrincipalContext context)
     {
-        // 每次進後台都確認帳號仍啟用，停用後既有 Cookie 也不能繼續使用。
+        // 每次以資料庫重建身分，停用、降權或更換系所不會沿用 Cookie 裡的舊權限。
         if (long.TryParse(context.Principal?.FindFirstValue(ClaimTypes.NameIdentifier), out var id))
         {
             var services = context.HttpContext.RequestServices;
             try
             {
                 var database = services.GetRequiredService<NpgsqlDataSource>();
-                await using var command = database.CreateCommand("SELECT 1 FROM public.admin_accounts WHERE id = $1 AND is_active");
+                await using var command = database.CreateCommand("""
+                    SELECT username, role, department_id FROM public.admin_accounts WHERE id = $1 AND is_active
+                    """);
                 command.Parameters.AddWithValue(id);
-                if (await command.ExecuteScalarAsync(context.HttpContext.RequestAborted) is not null)
+                await using var reader = await command.ExecuteReaderAsync(context.HttpContext.RequestAborted);
+                if (await reader.ReadAsync(context.HttpContext.RequestAborted))
+                {
+                    context.ReplacePrincipal(CreatePrincipal(id, reader.GetString(0), reader.GetString(1),
+                        reader.IsDBNull(2) ? null : reader.GetInt64(2)));
                     return;
+                }
             }
             catch (NpgsqlException ex)
             {

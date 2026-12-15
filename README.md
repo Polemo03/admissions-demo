@@ -1,18 +1,18 @@
-﻿# 獨立報名與報到系統
+﻿# 獨立招生報名與錄取 Demo
 
 採用 C# / ASP.NET Core 10 Razor Pages、PostgreSQL 18 與 Docker Compose。
 本專案與 E 完全獨立，不連線至 E 的資料庫、不使用 E 的設定或檔案。
-目前已完成首頁（Default 對應 Index）、隱私告知（Agree），以及 Exam 的資料、志願與附件選填。「檢查資料」會將文字與附件送到後端驗證，但不永久保存；確認視窗可正式寫入報名並顯示編號。報到與登入尚未接通。
+目前已接通首次報名、查詢碼與 PDF 憑證、學生登入與補件，以及管理端文件審核、代收補件、稽核、Excel 匯出、各系評分及 Gale–Shapley 正備取排序。排序成功後，學生登入原報名明細頁即可查詢本人正備取結果，無須另行發布。Demo 止於此，錄取後報到列為範圍外。最新狀態以 [專案進度樹](docs/專案進度樹.md) 為準。
 
-PostgreSQL 是專案必要交付。志願選單已透過網站專用帳號讀取獨立資料庫的學期系所。正式送出在同一交易寫入報名、志願和文件資訊（含切結書簽名的文件紀錄）。同一個確認視窗的相同請求重試會取得原報名編號，跨檔案、資料庫的失敗恢復仍待做。個資告知不另建同意版本與時間的資料庫紀錄。
+PostgreSQL 是專案必要交付。志願選單透過網站專用帳號讀取獨立資料庫的學期系所。正式送出在同一交易寫入報名、志願和文件資訊（含切結書簽名），相同請求重試取得原報名編號。已接通回滾後附件清理、提交結果核對及手動清理未引用附件。個資告知不另建同意版本與時間的資料庫紀錄。
 
 ## 流程設計
 
 目前功能拆分、頁面進度、未接通步驟與未規劃項目，統一從 [專案進度樹](docs/專案進度樹.md) 查看；它是進度入口，細部規則參考下列設計文件。
 
-三套既有系統的唯讀盤點、Demo 流程與分批範圍，請見 [Demo 報名流程與第一版範圍](docs/DEMO報名流程與第一版範圍.md)。目前文字、附件及簽名的後端檢查與成績單合併已接通；正式報名的基本寫入已實作。早鳥功能不納入本次移植。
+三套既有系統的唯讀盤點、Demo 流程與第一版範圍，請見 [Demo 報名流程與第一版範圍](docs/DEMO報名流程與第一版範圍.md)。該文件保留流程設計背景，實作狀態以進度樹為準。早鳥功能不納入本 Demo。
 
-首頁為 http://localhost:8080/，隱私告知為 http://localhost:8080/Agree。首頁僅保留報名須知與一個開始報名入口，沒有頁首切換導覽、宣傳標語或裝飾性卡片。無學校名稱、校徽或外部字型／腳本依賴。
+首頁為 http://localhost:8080/，隱私告知為 http://localhost:8080/Agree。首頁提供報名須知、開始報名、學生登入及右上角管理員入口。無學校名稱、校徽或瀏覽器端外部字型／腳本依賴。
 
 Agree 保留 independent 原告知的八大項完整條文，僅將校名改為「招生單位」、「本校」改為「本單位」，採可捲動、可鍵盤操作的全文區域。勾選同意後以 POST 與防偽權杖交由伺服器建立填寫流程；同意時間、條款版本與學期暫存在伺服器 Session，尚未作為正式報名同意紀錄寫入資料庫。
 
@@ -32,15 +32,24 @@ Exam 預覽為 http://localhost:8080/Exam。學歷及附件欄位依資格顯示
 
 後端規則測試：`dotnet run --project tests/RegistrationChecks/RegistrationChecks.csproj`。本機網站更新啟動後可用 `dotnet run --project tests/RegistrationChecks/RegistrationChecks.csproj -- http://localhost:8080` 測試 HTTP；只傳送虛構文字、程式產生的色塊圖片與 PDF，不建立報名或永久保存附件。已驗證同意與防偽、有效混合附件、條件式缺件、非支援內容、損壞 PDF、數量及大小限制與偽造系所。
 
-前端驗證截圖位於 artifacts/ui-preview。2026-11-10 已通過 .NET 編譯、Docker 網站建置、Agree → Exam 往返、13 個必填提示、空白字元、Email／電話／郵遞區號格式、未來生日、錯誤連結定位及修正後通過檢查。桌面 1280px 與手機 390px 寬度無水平溢出，瀏覽器未見 JavaScript 錯誤。
+既有桌面 1280px 與手機 390px 瀏覽器驗收涵蓋必填及格式錯誤、地址連動、28 個學歷資格與志願必填／重複／跳號規則，未見水平溢出。截圖位於 `artifacts/ui-preview`；志願規則可用 `node tests/preferences.test.mjs` 檢查（Node.js 僅供測試，網站部署不需要）。目前流程的驗收摘要與限制統一見 [專案進度樹](docs/專案進度樹.md)。
 
-地址連動更新後已驗證全部 22 縣市選單合計 368 行政區、切換清空、未選縣市時停用行政區、啟用後必填驗證、新竹市／嘉義市共用三碼、頭份市／員林市完整名稱、離島與完整表單檢查。郵遞區號不再接受手動輸入或 5／6 碼。截圖為 artifacts/ui-preview/address-desktop.png 與 address-mobile.png。
+## 互動部署（建議）
 
-2026-11-12 學歷資格更新已逐一驗證 28 個資格的顯示／必填規則、完整資格說明、空白字元檢查、切換後保留輸入與排除隱藏欄位錯誤，以及完整表單檢查。通過 .NET 編譯與 Docker 網站建置；桌面及手機 390px 寬度無水平溢出，瀏覽器未見 JavaScript 錯誤。截圖為 artifacts/ui-preview/education-desktop.png 與 education-mobile.png。
+安裝 PowerShell 7.2 以上及 Docker Desktop，啟動 Linux containers。全新下載後直接在專案目錄執行以下指令，不必先複製 .env 或手動執行 SQL。
 
-2026-11-12 志願更新已通過規則測試（`node tests/preferences.test.mjs`，測試用 Node.js，網站部署不需要）、.NET 編譯與 Docker 網站建置。瀏覽器已驗證必填、重複、跳號、修正後清除錯誤、只填一個／填滿三個的完整表單檢查，以及系所資料載入失敗與恢復。桌面及手機 390px 無水平溢出；正常載入時未見 JavaScript 錯誤。截圖為 artifacts/ui-preview/preferences-desktop.png、preferences-mobile.png。
+```powershell
+pwsh -File ./Deploy.ps1
+```
 
-## 啟動（PowerShell）
+1. 選擇網站及 pgAdmin 的本機連接埠（預設 8080、5050），設定 pgAdmin Email、密碼及招生管理員帳密。密碼須為 12–128 字元。兩組資料庫密碼由腳本隨機產生。
+2. 系主任人數可為 0。每位選擇所屬系所，設定不重複的後台帳號與密碼。
+3. 測試學生預設 0 人。選擇 50 人及模式 2 可直接試排。模式 1 全部待審核；模式 2 全部已評分；模式 3 每四人依序為已評分、已評分、待審核、待補件。每位有三個志願、文字履歷與四張示範附件。書審及面試各占一半，各系名額為已評分人數除以八後無條件捨去，至少一名。人數少時可能沒有備取。
+4. 確認後建置並初始化。完成時顯示網址，pgAdmin 內的 Admissions Demo 以資料庫管理員身分連線。若產生學生，可用 `.deployment/students.csv` 的證件號碼及查詢碼登入。測試證號僅依格式生成，不代表真實身分。請保護含密碼的 `.env`、`.deployment/pgpass` 及明文登入清單，勿分享或提交。
+
+再次執行會沿用設定和資料。更新網站程式可加 `-Build` 重新建置，資料庫版本升級仍須依下方說明處理。舊版已有 .env 且沒有 .deployment 的環境只啟動網站和資料庫。初始化 SQL 失敗時保留 pending.json，排除原因後重跑。若缺少原設定但已有資料卷或部署紀錄，請先核對原環境，勿清空資料卷。首次部署需要連網，pgAdmin 初始化可能需一至數分鐘。
+
+## 手動啟動（與互動部署擇一）
 
 先安裝並啟動 Docker Desktop，使用 Linux containers。在此目錄執行：
 
@@ -60,48 +69,25 @@ docker compose -f docker_compose.yml up -d --build
 檔名依本專案需求使用 docker_compose.yml，因此每次命令都需指定 -f。
 首次建置需連網下載官方映像及還原 .NET 專案，不需要主機預先安裝 .NET 或 PostgreSQL。
 
-## 首批資料庫結構
+## 全新資料庫初始化
 
-資料庫容器啟動後，可從專案目錄執行以下命令，建立學期系所表及 `DEMO` 學期的四筆示範資料。SQL 檔為 UTF-16 LE BOM，使用 PowerShell 解碼後送入 psql；不要直接以 PostgreSQL 的 UTF-8 腳本執行器讀取原檔。migration 使用版本紀錄及交易，可重複執行而不覆寫既有資料。
+等 db 容器就緒後，在專案目錄執行一次。使用 PostgreSQL 18、空白的 admissions 資料庫與尚未建立 admissions_web 的獨立環境。請勿用於升級。SQL 檔為 UTF-16 LE BOM，透過 PowerShell 轉為 UTF-8 傳給 psql。
 
 ```powershell
-Get-Content database/001_departments.sql -Raw -Encoding Unicode | docker compose -f docker_compose.yml exec -T db psql -v ON_ERROR_STOP=1 -U admissions -d admissions
-Get-Content database/002_web_role.sql -Raw -Encoding Unicode | docker compose -f docker_compose.yml exec -T db psql -v ON_ERROR_STOP=1 -U admissions -d admissions
-Get-Content database/003_applications.sql -Raw -Encoding Unicode | docker compose -f docker_compose.yml exec -T db psql -v ON_ERROR_STOP=1 -U admissions -d admissions
-Get-Content database/004_documents.sql -Raw -Encoding Unicode | docker compose -f docker_compose.yml exec -T db psql -v ON_ERROR_STOP=1 -U admissions -d admissions
-Get-Content database/005_application_writes.sql -Raw -Encoding Unicode | docker compose -f docker_compose.yml exec -T db psql -v ON_ERROR_STOP=1 -U admissions -d admissions
-Get-Content database/006_submission_replay.sql -Raw -Encoding Unicode | docker compose -f docker_compose.yml exec -T db psql -v ON_ERROR_STOP=1 -U admissions -d admissions
-Get-Content database/007_application_summary.sql -Raw -Encoding Unicode | docker compose -f docker_compose.yml exec -T db psql -v ON_ERROR_STOP=1 -U admissions -d admissions
-Get-Content database/008_application_query_code.sql -Raw -Encoding Unicode | docker compose -f docker_compose.yml exec -T db psql -v ON_ERROR_STOP=1 -U admissions -d admissions
-Get-Content database/009_student_login.sql -Raw -Encoding Unicode | docker compose -f docker_compose.yml exec -T db psql -v ON_ERROR_STOP=1 -U admissions -d admissions
-Get-Content database/010_query_code_delivery_cleanup.sql -Raw -Encoding Unicode | docker compose -f docker_compose.yml exec -T db psql -v ON_ERROR_STOP=1 -U admissions -d admissions
-Get-Content database/011_student_login_identity.sql -Raw -Encoding Unicode | docker compose -f docker_compose.yml exec -T db psql -v ON_ERROR_STOP=1 -U admissions -d admissions
-Get-Content database/012_audit_events.sql -Raw -Encoding Unicode | docker compose -f docker_compose.yml exec -T db psql -v ON_ERROR_STOP=1 -U admissions -d admissions
-Get-Content database/013_student_attachment_options.sql -Raw -Encoding Unicode | docker compose -f docker_compose.yml exec -T db psql -v ON_ERROR_STOP=1 -U admissions -d admissions
-Get-Content database/014_student_attachment_list.sql -Raw -Encoding Unicode | docker compose -f docker_compose.yml exec -T db psql -v ON_ERROR_STOP=1 -U admissions -d admissions
-Get-Content database/015_student_document_access.sql -Raw -Encoding Unicode | docker compose -f docker_compose.yml exec -T db psql -v ON_ERROR_STOP=1 -U admissions -d admissions
-Get-Content database/016_student_document_supplement.sql -Raw -Encoding Unicode | docker compose -f docker_compose.yml exec -T db psql -v ON_ERROR_STOP=1 -U admissions -d admissions
-Get-Content database/017_admin_accounts.sql -Raw -Encoding Unicode | docker compose -f docker_compose.yml exec -T db psql -v ON_ERROR_STOP=1 -U admissions -d admissions
-Get-Content database/018_admin_application_list.sql -Raw -Encoding Unicode | docker compose -f docker_compose.yml exec -T db psql -v ON_ERROR_STOP=1 -U admissions -d admissions
-Get-Content database/019_admin_application_review.sql -Raw -Encoding Unicode | docker compose -f docker_compose.yml exec -T db psql -v ON_ERROR_STOP=1 -U admissions -d admissions
-Get-Content database/020_student_review_corrections.sql -Raw -Encoding Unicode | docker compose -f docker_compose.yml exec -T db psql -v ON_ERROR_STOP=1 -U admissions -d admissions
-Get-Content database/021_admin_application_details.sql -Raw -Encoding Unicode | docker compose -f docker_compose.yml exec -T db psql -v ON_ERROR_STOP=1 -U admissions -d admissions
-Get-Content database/022_admin_query_code_reissue.sql -Raw -Encoding Unicode | docker compose -f docker_compose.yml exec -T db psql -v ON_ERROR_STOP=1 -U admissions -d admissions
-Get-Content database/023_admin_document_receipt.sql -Raw -Encoding Unicode | docker compose -f docker_compose.yml exec -T db psql -v ON_ERROR_STOP=1 -U admissions -d admissions
-Get-Content database/024_admin_resume_switch.sql -Raw -Encoding Unicode | docker compose -f docker_compose.yml exec -T db psql -v ON_ERROR_STOP=1 -U admissions -d admissions
-Get-Content database/025_admin_audit_read.sql -Raw -Encoding Unicode | docker compose -f docker_compose.yml exec -T db psql -v ON_ERROR_STOP=1 -U admissions -d admissions
-Get-Content database/verify_departments.sql -Raw -Encoding Unicode | docker compose -f docker_compose.yml exec -T db psql -v ON_ERROR_STOP=1 -U admissions -d admissions
-Get-Content database/verify_applications.sql -Raw -Encoding Unicode | docker compose -f docker_compose.yml exec -T db psql -v ON_ERROR_STOP=1 -U admissions -d admissions
-Get-Content database/verify_documents.sql -Raw -Encoding Unicode | docker compose -f docker_compose.yml exec -T db psql -v ON_ERROR_STOP=1 -U admissions -d admissions
+$OutputEncoding = [System.Text.UTF8Encoding]::new($false)
+Get-Content database/initialize.sql -Raw -Encoding Unicode -ErrorAction Stop | docker compose -f docker_compose.yml exec -T db psql -X -v ON_ERROR_STOP=1 -U admissions -d admissions
+if ($LASTEXITCODE -ne 0) { throw '資料庫初始化失敗，請檢查上述錯誤。' }
 ```
 
-前四個命令分別建立系所表、設定網站專用帳號、建立報名與志願表及文件版本表。後三個是驗證命令，使用原始 DEMO 示範資料及虛構資料，測試資料在交易中回復；報名及文件測試以負數測試 ID 避免消耗正式編號。這些命令需依序手動執行，不會因啟動容器自動執行；首次執行前應等資料庫啟動完成。`DEMO` 是暫定測試學期。調整 APP_DB_PASSWORD 後須先重新建立 db 容器以更新其環境，再執行第二個命令更新資料庫角色密碼，最後重新建立 web 容器，否則可能無法連線。
+腳本在同一交易建立網站角色及權限、截至 031 的結構與函式、四個 DEMO 系所及相容版本紀錄。002 只設定角色，不列入版本表。已有資料表、函式或同名角色時會拒絕執行。成功後依下節建立管理員，報名名單起初為空。容器啟動時尚不會自動執行此腳本。
 
-既有部署請依序套用尚未執行的 migration 至 025_admin_audit_read，再更新網站。009 授權登入讀取查詢碼雜湊。010 調整首次交付期限和背景清理權限。011 授權按學期及證件號碼查找報名。013 授權讀取原報名的學歷及自傳方式，以顯示適用的附件欄位。014 授權讀取附件清單的基本欄位。015 新增審核狀態並授權網站取得查看及下載所需資料。016 建立補件用的資料庫函式，以交易切換目前版本並保留舊版。若只要建立稽核表，已套用 004 的資料庫可單獨執行 012，無須更新網站。
+## 既有環境更新
 
-私有附件儲存基礎已加入 PrivateFileStore：由系統產生不含證號的隨機儲存鍵，以串流保存並計算 SHA-256，單次檔案寫入失敗時清除該份半成品。檔案不加密；SHA-256 只是內容摘要。此層只儲存上層已驗證的內容，本身不判斷圖片或 PDF 是否有效，也不檢查學生身分；正式送出才呼叫此儲存層並寫入文件第 1 版，查詢下載端點待做。內部儲存測試可用 `dotnet run --project tests/StorageChecks/StorageChecks.csproj` 執行。檔案／SQL 失敗協調、重啟孤兒檔清理與還原演練仍待整合，不應視為已完成。
+既有部署請依序套用尚未執行的 migration 至 031_admission_ranking，再更新網站。031 新增 Gale–Shapley 配對、各期結果版本及原子稽核；排序成功即供學生本人查詢。相同輸入沿用上一版，資料改變才建立新版，重排成功前學生仍可看上一版。比較依精確加權總分、書審、固定籤號；正取至多一系，只保留較高志願備取，未正取者保留全部志願。030 提供每位學生跨系共用的固定籤號，舊號不更新，新生補號。029 將成績改為學生＋系所，舊分數只歸第一志願；Scoring 各學生－志願各一筆，管理員可代填各系，系主任限本系，共用申請文件。028 提供比重、名額及稽核保存。排序前要求資格通過者各志願兩項評分及設定完整，資料庫再次檢查與鎖定。009–016 提供登入、查詢碼及附件讀取與補件授權；若僅建立稽核表，已套用 004 的環境可單獨執行 012。
 
-第二個命令會更新同名 admissions_web 角色的密碼；若資料庫原已存在此角色，應先確認它是此 Demo 的專用角色。此腳本會拒絕具超級使用者等高權限屬性的同名角色，但不會移除角色既有的其他授權或角色成員資格。正式部署應另外審核完整權限。
+PrivateFileStore 由系統產生不含證號的隨機儲存鍵，以串流保存並計算 SHA-256，單次檔案寫入失敗時清除該份半成品。檔案不加密；SHA-256 只是內容摘要。此層只儲存上層已驗證的內容，檔案格式與身分授權由上層檢查。正式送出保存第 1 版，補件保留舊版並建立新版；學生及管理端已接通授權預覽與下載。內部儲存測試可用 `dotnet run --project tests/StorageChecks/StorageChecks.csproj` 執行。未引用附件的維護步驟見下方。
+
+變更 APP_DB_PASSWORD 時，先重新建立 db 容器，沿用上方命令將檔名換成 database/002_web_role.sql 執行，再重新建立 web 容器。002 會更新同名 admissions_web 角色的密碼；若資料庫原已存在此角色，應先確認它是此 Demo 的專用角色。此腳本會拒絕具超級使用者等高權限屬性的同名角色，但不會移除角色既有的其他授權或角色成員資格。正式部署應另外審核完整權限。
 
 ## 建立第一個 Demo 管理員
 
@@ -122,6 +108,39 @@ try {
 
 從報名首頁右上角進入「管理員登入」，登入後會開啟管理後台。停用帳號時，由部署者在資料庫將 `admin_accounts.is_active` 改為 `false`，下次開啟後台便會要求重新登入。
 
+### 系主任帳號與評分入口（026）
+
+管理員與系主任共用 `admin_accounts`。026 新增 `role`（`admin`／`chair`）及 `department_id`：原有帳號預設維持管理員、系所為空；系主任必須指定 `departments.id`，該資料列包含招生期別與系所。帳號仍由部署者維護，網站無帳號寫入權限，不提供線上帳號管理。
+
+先用 pgAdmin 查詢 `SELECT id, smtr, code, name FROM public.departments WHERE is_active ORDER BY smtr, sort_order, code;`，確認要指派的招生期別及系所 ID。以下建立示範帳號 `chair-demo`；同名帳號已存在時不覆寫，密碼不寫入腳本。
+
+```powershell
+$chairDepartmentId = Read-Host '輸入已確認的系所 ID'
+if ($chairDepartmentId -notmatch '^[1-9][0-9]*$') { throw '系所 ID 格式錯誤。' }
+$chairPassword = Read-Host '設定 chair-demo 密碼（12 至 128 字元）' -MaskInput
+try {
+    $chairHash = $chairPassword | docker compose -f docker_compose.yml exec -T web dotnet Admissions.Web.dll --hash-admin-password
+    if ($LASTEXITCODE -ne 0 -or $chairHash -cnotmatch '^[A-Za-z0-9+/]+={0,2}$') { throw '無法產生密碼雜湊。' }
+    "INSERT INTO public.admin_accounts (username, password_hash, role, department_id) VALUES ('chair-demo', '$chairHash', 'chair', $chairDepartmentId) ON CONFLICT (username) DO NOTHING RETURNING username;" |
+        docker compose -f docker_compose.yml exec -T db psql -v ON_ERROR_STOP=1 -U admissions -d admissions
+    if ($LASTEXITCODE -ne 0) { throw '無法建立系主任帳號。' }
+} finally {
+    Remove-Variable chairPassword, chairHash, chairDepartmentId -ErrorAction SilentlyContinue
+}
+```
+
+管理員登入仍進「報名與文件審核」，另可進「教授評分」；系主任登入只進 `/Admin/Scoring`，不能直接開其他管理頁或呼叫其寫入、取檔端點。每次請求重新核對資料庫身分，停用及角色／系所調整立即反映於既有登入。評分頁已接通名單、文件預覽及成績輸入。可用 `./tests/AdminRoleChecks.ps1` 驗證，腳本建立臨時帳號與虛構學生後清除，不建立永久示範帳號。
+
+評分頁 `/Admin/Scoring` 由報名與文件審核頁複製修改，保留摘要、志願、學歷、聯絡資料及圖片／PDF 預覽；只列整筆資格結果通過者，隱藏審核、補件、重發查詢碼、備註及切結書簽名，依身分顯示華語文、財力或國外學歷證明及實際履歷方式。管理員預設本期、可查各期各系；系主任限帳號綁定的期別及第一志願系所。直接取檔也重新核對資格、系所及目前版本，資格被撤銷後舊連結無法取檔。名單與預覽沿用既有欄位；成績儲存另需套用 027。可用 `./tests/ScoringListChecks.ps1` 驗收，測試會清除虛構資料、臨時帳號及測試檔；加上 `-Preview` 可暫留資料供目視，按 Enter 後清除。
+
+### 成績輸入與稽核（027）
+
+每位學生在 `application_scores` 只有一組書審及面試成績，各 0–100 分、最多一位小數。兩項都可留空、任選一項先填、修改或清空；空白是未評分，與 0 分分開，不自動捨入精度不符的輸入。管理員可填各期各系符合資格的學生，系主任限綁定期別、本系第一志願學生；不另設填完鎖定。
+
+儲存函式重新核對實際帳號、第一志願及整筆資格，並與審核／補件鎖住同一筆報名。舊成績版次拒絕覆寫，重新查詢後才能再改；清空仍保留版次。實際異動與 `application_score` 稽核同一交易保存，記錄操作者、身分及前後分數；原值儲存不增加稽核。網站只有成績讀取及函式執行權限，不能直接新增、修改或刪除成績表。
+
+管理員從「教授評分」輸入並按「儲存成績」，再至「操作紀錄」篩選「評分異動」核對前後值。可用 `./tests/ScoringSaveChecks.ps1` 驗收，測試會清除虛構學生、成績、稽核與臨時帳號；`-Preview` 可暫留資料供目視，按 Enter 後清除。既有環境先套用 027，再重建網站；本機 8080 已完成部署。
+
 管理後台的報名名單依完整招生期別代碼查詢，預設使用 `ADMISSIONS_SMTR`。同一學年的不同期別分開列，切換期別時依該期帶出系組。名單搜尋支援姓名片段、完整證件號碼及完整手機號碼。018 新增名單所需欄位的讀取權限。019 加入管理員審核、學生可見的整筆備註，以及與學生補件共用的版本檢查。020 開放未通過的文字履歷補正、改傳檔案與切結書退件重簽，保留舊版。021 增加後台核對原送出資格、學歷、聯絡與其他報名資料所需的讀取權限。022 讓管理員核對本人後重發本期查詢碼，並撤銷舊碼、舊登入及首次交付。新碼只在成功的那次視窗顯示，由管理員交付。023 開放管理員在本期報名名單代收附件。新版待審，舊版保留，並記錄操作帳號。024 開放把未通過的文字履歷改傳為檔案。原文字保留在歷史，新檔回到待審。在已套用 024 的隔離資料庫可執行 `database/verify_admin_document_receipt.sql` 檢查代收、轉檔、通過鎖定及稽核。
 
 025 授權網站唯讀查閱稽核。管理員從左側「操作紀錄」可依期別、報名編號、操作類型查詢，每頁 25 筆，時間為臺灣時間。學生與文件版本由稽核對象反查，詳細內容可展開中文欄位及原始 JSON。
@@ -138,7 +157,7 @@ try {
 
 ### 以 pgAdmin 查看資料庫（選用）
 
-pgAdmin 是本機管理工具，預設不隨網站啟動。在 `.env` 設定 `PGADMIN_EMAIL` 和與其他帳號不同的隨機 `PGADMIN_PASSWORD`，然後在專案目錄執行：
+互動部署已啟動 pgAdmin 並建立連線。以下僅適用於手動部署。在 `.env` 設定 `PGADMIN_EMAIL` 和與其他帳號不同的隨機 `PGADMIN_PASSWORD`，然後在專案目錄執行：
 
 ```powershell
 docker compose -f docker_compose.yml --profile tools up -d pgadmin
@@ -177,7 +196,7 @@ docker compose -f docker_compose.yml start web
 - 網站僅綁定主機 127.0.0.1，供 localhost Demo；資料庫未公開主機連接埠。
 - 網站以 admissions_web 連線 db:5432，查詢 departments 並依 005_application_writes 與 006_submission_replay 取得正式寫入及重送查詢所需權限；建立表格及授權使用初始化帳號 admissions，不由網站執行。
 - postgres_data 保存資料庫；uploads 保存附件；data_protection 保存 ASP.NET Core 資料保護金鑰。
-- Storage__UploadPath 已設定為 /app/data/uploads，供後續附件永久保存使用；目前只傳送附件檢查，未接通永久保存。
+- Storage__UploadPath 已設定為 /app/data/uploads；正式報名及補件的私有附件保存於 uploads volume，「檢查資料」不永久保存附件。
 - docker compose down 保留上述 volumes。不要加 --volumes / -v，除非確定要刪除所有持久化資料。Volume 不是備份。
 - .env 不納入版控或映像。環境變數仍可被有 Docker 管理權限的人讀取，此為本機 Demo 設定。
 - POSTGRES_USER 在官方映像中是初始化超級使用者，只供初始化與維護；網站日常使用獨立的 admissions_web。未來新增功能所需權限必須逐項設定。

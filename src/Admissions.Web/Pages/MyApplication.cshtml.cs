@@ -26,6 +26,9 @@ public class MyApplicationModel(NpgsqlDataSource database, IConfiguration config
     public DateTime? FirstDeliveryDeadline { get; private set; }
     public List<string> Choices { get; } = [];
     public AttachmentForm? Attachments { get; private set; }
+    public long? AdmissionVersion { get; private set; }
+    public DateTimeOffset? AdmissionTime { get; private set; }
+    public List<AdmissionResult> AdmissionResults { get; } = [];
 
     internal static string AccessKey(Guid key) => $"application-access:{key:N}";
 
@@ -192,6 +195,28 @@ public class MyApplicationModel(NpgsqlDataSource database, IConfiguration config
                     attachments.SubmittedFiles.Add(fileReader.GetString(0),
                         new SubmittedAttachment(fileReader.GetInt64(1), fileReader.IsDBNull(2) ? null : fileReader.GetString(2), fileReader.GetString(3), fileReader.GetString(4)));
             }
+            if (!FirstDelivery && !downloadReceipt)
+            {
+                // 本人編號來自登入授權，不採用網址或表單指定的學生編號；不回傳其他人的結果及籤號。
+                await using var results = database.CreateCommand("""
+                    SELECT run.version, run.created_at, r.department_name, r.status, r.rank
+                    FROM (SELECT version, created_at, result_data FROM public.admission_runs
+                        WHERE smtr = $1 ORDER BY version DESC LIMIT 1) run
+                    LEFT JOIN LATERAL jsonb_to_recordset(run.result_data)
+                        AS r(application_id bigint, department_name text, choice_order integer, status text, rank bigint)
+                        ON r.application_id = $2 AND r.status IN ('admitted','waitlisted')
+                    ORDER BY r.choice_order
+                    """);
+                results.Parameters.AddWithValue(config["Admissions:Semester"] ?? "DEMO");
+                results.Parameters.AddWithValue(applicationId);
+                await using var resultRows = await results.ExecuteReaderAsync(cancellationToken);
+                while (await resultRows.ReadAsync(cancellationToken))
+                {
+                    AdmissionVersion = resultRows.GetInt64(0);
+                    AdmissionTime = resultRows.GetFieldValue<DateTimeOffset>(1).ToOffset(TimeSpan.FromHours(8));
+                    if (!resultRows.IsDBNull(2)) AdmissionResults.Add(new(resultRows.GetString(2), resultRows.GetString(3), resultRows.GetInt64(4)));
+                }
+            }
         }
         catch (NpgsqlException ex)
         {
@@ -212,4 +237,6 @@ public class MyApplicationModel(NpgsqlDataSource database, IConfiguration config
             ReceiptUrl = Url.Page("/MyApplication", "Receipt", new { key });
         return Page();
     }
+
+    public sealed record AdmissionResult(string Department, string Status, long Rank);
 }

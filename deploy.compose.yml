@@ -1,0 +1,7 @@
+services:
+  pgadmin:
+    environment:
+      PGPASS_FILE: /run/secrets/admissions_pgpass
+    volumes:
+      - ./database/servers.json:/pgadmin4/servers.json:ro
+      - ./.deployment/pgpass:/run/secrets/admissions_pgpass:ro

@@ -5,7 +5,7 @@
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <title>@ViewData["Title"] · 招生管理後台</title>
     <link rel="stylesheet" href="/css/site.css?v=admin-login" />
-    <link rel="stylesheet" href="/css/admin.css?v=audit-1" />
+    <link rel="stylesheet" href="/css/admin.css?v=scoring-3" />
 </head>
 <body>
     <a class="skip-link" href="#main-content">跳至主要內容</a>
@@ -13,12 +13,17 @@
         <aside class="admin-sidebar">
             <div class="admin-brand">招生管理後台</div>
             <nav aria-label="後台選單">
+                @if (User.IsInRole(Admissions.Web.Pages.Admin.LoginModel.AdministratorRole))
+                {
                 <a href="/Admin" aria-current="@(ViewContext.RouteData.Values["page"]?.ToString() == "/Admin/Index" ? "page" : null)">報名與文件審核</a>
                 <a href="/Admin/Audit" aria-current="@(ViewContext.RouteData.Values["page"]?.ToString() == "/Admin/Audit" ? "page" : null)">操作紀錄</a>
+                <a href="/Admin/Admissions" aria-current="@(ViewContext.RouteData.Values["page"]?.ToString() == "/Admin/Admissions" ? "page" : null)">排序正備取</a>
+                }
+                <a href="/Admin/Scoring" aria-current="@(ViewContext.RouteData.Values["page"]?.ToString() == "/Admin/Scoring" ? "page" : null)">教授評分</a>
             </nav>
             <div class="admin-account">
                 <p>登入帳號：@User.Identity?.Name</p>
-                <form method="post" action="/Admin?handler=Logout">
+                <form method="post" action="/Admin/Login?handler=Logout">
                     @Html.AntiForgeryToken()
                     <button type="submit">登出</button>
                 </form>
