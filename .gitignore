@@ -4,7 +4,8 @@
 **/bin/
 **/obj/
 .vs/
-# 本機 UI 驗證產物；已追蹤的舊截圖不受忽略規則影響。
+# 本機協作指引及 UI 驗證產物。
+/AGENTS.md
 /artifacts/ui-preview/
 # 網站本機執行時的附件與資料保護金鑰。
 /src/Admissions.Web/data/
